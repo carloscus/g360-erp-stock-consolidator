@@ -73,12 +73,10 @@ class SinStockModal:
 
         self.page._active_dialog = self._dlg
         self.page.overlay.append(self._overlay)
-        self._dlg.open = True
-        self.page.update()
+        self.page.open(self._dlg)
 
     def _close(self, e=None):
-        if self._dlg:
-            self._dlg.open = False
+        self.page.close(self._dlg)
         if self._overlay and self._overlay in self.page.overlay:
             self.page.overlay.remove(self._overlay)
         self.page.update()

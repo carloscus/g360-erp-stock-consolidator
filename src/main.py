@@ -52,7 +52,6 @@ def _close_dlg(page: ft.Page, extra_cb=None):
     dlg = getattr(page, '_active_dialog', None)
     if dlg:
         page.close(dlg)
-    page.update()
     if callable(extra_cb):
         page.run_task(extra_cb)
 
@@ -92,8 +91,6 @@ def _show_error(page: ft.Page, title: str, ex: Exception, close_cb=None, on_retr
     )
     page._active_dialog = dlg
     page.open(dlg)
-    dlg.open = True
-    page.update()
 
 
 class StockConsolidatorApp:
@@ -112,13 +109,13 @@ class StockConsolidatorApp:
         self.page.title = "Stock Color Consolidator - CIPSA"
         self.page.theme_mode = ft.ThemeMode.LIGHT
         self.page.padding = 0
-        self.page.window_width = WINDOW_WIDTH
-        self.page.window_height = WINDOW_HEIGHT
-        self.page.window_min_width = WINDOW_MIN_WIDTH
-        self.page.window_min_height = WINDOW_MIN_HEIGHT
+        self.page.window.width = WINDOW_WIDTH
+        self.page.window.height = WINDOW_HEIGHT
+        self.page.window.min_width = WINDOW_MIN_WIDTH
+        self.page.window.min_height = WINDOW_MIN_HEIGHT
         self.page.on_keyboard_event = self._on_keyboard
         try:
-            self.page.window_center()
+            self.page.window.center()
         except AttributeError:
             pass
         self.page.bgcolor = LIGHT.bg
@@ -178,12 +175,14 @@ class StockConsolidatorApp:
                 self._run_download_source1,
             )
             return
-        self._run_download_source1()
+        self.page.run_task(self._run_download_source1)
 
-    def _run_download_source1(self):
+    async def _run_download_source1(self):
         self.dashboard.set_loading(True, "Descargando Source 1...")
         try:
-            result = download_source1()
+            # download_source1 es sync (requests); en Flet 1.x se ejecuta
+            # fuera del event loop para no congelar la UI (single-thread).
+            result = await asyncio.to_thread(download_source1)
             if not result:
                 self.dashboard.set_loading(False)
                 self._show_toast("No se obtuvieron datos del servidor.")
@@ -334,7 +333,6 @@ class StockConsolidatorApp:
         )
         self.page._active_dialog = dlg
         self.page.open(dlg)
-        self.page.update()
 
     def _limpiar_descarga(self, download_dir: str | None):
         if download_dir and TEMP_DIR_PREFIX in download_dir:
@@ -383,8 +381,7 @@ class StockConsolidatorApp:
             self._cache_credentials()
             dlg = _dlg_ref[0]
             if dlg:
-                dlg.open = False
-                self.page.update()
+                self.page.close(dlg)
             if callable(on_save_callback):
                 self.page.run_task(on_save_callback)
             else:
@@ -449,7 +446,6 @@ class StockConsolidatorApp:
         _dlg_ref[0] = dlg
         self.page._active_dialog = dlg
         self.page.open(dlg)
-        self.page.update()
 
     async def _on_download_report(self):
         if not self.productos:
@@ -469,10 +465,9 @@ class StockConsolidatorApp:
             _show_error(self.page, "Error al guardar reporte", ex)
 
     def _show_toast(self, msg: str):
-        snack = ft.SnackBar(content=ft.Text(msg), duration=3000)
-        self.page.snack_bar = snack
-        snack.open = True
-        self.page.update()
+        # Flet 1.x: page.open(ctrl) abre el control; para SnackBar no hace
+        # falta asignar page.snack_bar ni marcar open=True.
+        self.page.open(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
 
 def main(page: ft.Page):

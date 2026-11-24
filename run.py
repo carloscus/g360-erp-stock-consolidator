@@ -16,7 +16,7 @@ from src.main import main
 
 if __name__ == "__main__":
     try:
-        ft.app(target=main)
+        ft.run(main)
     except Exception as e:
         print(f"\n[FATAL] Error al iniciar la aplicacion: {e}", flush=True)
         import traceback

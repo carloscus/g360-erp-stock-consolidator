@@ -47,24 +47,12 @@ class SkuDetailModal:
             shape=ft.RoundedRectangleBorder(radius=16),
         )
 
-        self._overlay = ft.Container(
-            content=self.dialog,
-            bgcolor="rgba(0,0,0,0.4)",
-            expand=True,
-            on_click=self._close,
-            on_hover=lambda e: None,
-        )
-
         self.page._active_dialog = self.dialog
-        self.page.overlay.append(self._overlay)
-        self.dialog.open = True
-        self.page.update()
+        self.page.open(self.dialog)
 
     def _close(self, e=None):
         if self.dialog:
-            self.dialog.open = False
-        if hasattr(self, '_overlay') and self._overlay and self._overlay in self.page.overlay:
-            self.page.overlay.remove(self._overlay)
+            self.page.close(self.dialog)
         self.page.update()
 
     def _header_info(self):

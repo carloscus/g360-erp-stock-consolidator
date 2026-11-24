@@ -4,7 +4,7 @@
 
 [![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/carloscus/g360-erp-stock-consolidator)
 [![Python](https://img.shields.io/badge/Python-3.11+-blue)](https://python.org)
-[![Flet](https://img.shields.io/badge/Flet-0.28.3-green)](https://flet.dev)
+[![Flet](https://img.shields.io/badge/Flet-1.1.3-green)](https://flet.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ```mermaid
@@ -42,7 +42,7 @@ flowchart TD
 Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de CIPSA. Descarga datos desde dos fuentes (HTTP y Playwright browser automation), los consolida y presenta en un dashboard interactivo con exportacion a Excel.
 
 **Tipo**: Desktop App (Portable)
-**Framework**: Flet 0.28.3 (Flutter-based Python)
+**Framework**: Flet 1.1.3 (Flutter-based Python)
 **Plataforma**: Windows 10/11
 **Modo**: Light/Dark con glassmorphism
 
@@ -70,7 +70,7 @@ Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de
 
 | Capa | Tecnologia |
 |---|---|
-| UI | Flet 0.28.3 (Flutter-based Python) |
+| UI | Flet 1.1.3 (Flutter-based Python) |
 | Core | Python 3.11+ |
 | Excel | openpyxl, xlrd |
 | Automation | Playwright 1.62 (Source 2) |

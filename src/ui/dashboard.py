@@ -956,11 +956,10 @@ class Dashboard:
         )
         self.page._active_dialog = dlg
         self.page.overlay.append(overlay)
-        dlg.open = True
-        self.page.update()
+        self.page.open(dlg)
 
     def _close_warehouse_dlg(self, dlg):
-        dlg.open = False
+        self.page.close(dlg)
         for ctrl in list(self.page.overlay):
             if isinstance(ctrl, ft.Container) and ctrl.content == dlg:
                 self.page.overlay.remove(ctrl)
@@ -1005,10 +1004,9 @@ class Dashboard:
         modal.show()
 
     def _show_toast(self, msg: str):
-        snack = ft.SnackBar(content=ft.Text(msg), duration=3000)
-        self.page.snack_bar = snack
-        snack.open = True
-        self.page.update()
+        # Flet 1.x: page.open(ctrl) abre el control; no hace falta
+        # asignar page.snack_bar ni marcar open=True.
+        self.page.open(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
     def _toggle_expand(self, sku: str):
         if sku in self.expanded:

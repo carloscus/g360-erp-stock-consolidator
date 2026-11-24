@@ -10,17 +10,32 @@ def friendly_error(ex: Exception) -> str:
     exc_type = type(ex).__name__
 
     if exc_type == "TimeoutError" or "Timeout" in exc_type or "timed out" in msg.lower():
-        return "La conexión con el servidor no respondió a tiempo. Verifique su conexión a internet e intente nuevamente."
+        return (
+            "La conexión con el servidor no respondió a tiempo. "
+            "Verifique su conexión a internet, la VPN/red de CIPSA y que el "
+            "servidor ERP esté disponible, luego intente nuevamente."
+        )
+    if "pool timed out" in msg.lower() or "pool exhausted" in msg.lower():
+        return "Servidor ocupado. Espere unos segundos e intente nuevamente."
     if "Credenciales incorrectas" in msg or "credenciales" in msg.lower():
         return "Credenciales incorrectas o sin acceso al ERP. Verifique usuario y contraseña en el diálogo de credenciales."
     if msg == "" or ("user" in msg.lower() and "pass" in msg.lower()):
         return "Debe ingresar usuario y contraseña para descargar del ERP."
     if exc_type in ("ConnectionError", "ConnectionRefusedError", "ConnectionAbortedError", "ConnectionResetError"):
-        return "No se pudo conectar al servidor. Verifique su conexión a internet o que el servidor esté disponible."
+        return (
+            "No se pudo conectar al servidor ERP. Verifique su conexión a internet, "
+            "que la VPN/red de CIPSA este activa y que el servidor este disponible."
+        )
     if "ENOTFOUND" in msg or "getaddrinfo" in msg:
-        return "No se pudo resolver la dirección del servidor. Verifique su conexión a internet."
+        return (
+            "No se pudo resolver la direccion del servidor ERP. "
+            "Verifique su conexión a internet y la red de CIPSA."
+        )
     if "ECONNREFUSED" in msg:
-        return "El servidor rechazó la conexión. Puede estar caído o no accesible desde su red."
+        return (
+            "El servidor ERP rechazo la conexion. Puede estar caido o no accesible "
+            "desde su red; verifique la VPN/red de CIPSA."
+        )
     if "HTTPError" in exc_type or "status" in msg.lower():
         match = re.search(r"(\d{3})", msg)
         code = match.group(1) if match else ""

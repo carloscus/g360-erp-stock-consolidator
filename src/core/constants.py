@@ -34,6 +34,35 @@ COLOR_SIN_COLOR = "SIN COLOR"
 COLOR_SIN_COLOR_ABBR = "S/C"
 MODELO_SIN_MODELO = "S/M"
 
+# ── Selectores del ERP CIPSA (Source 2 / Playwright) ──────────────────
+# IDs/selectores del formulario de login y navegación del ERP.
+# Se mantienen como constantes para facilitar el mantenimiento sin alterar
+# el flujo ni los valores por defecto de la automatización.
+S2_LOGIN_USER_SELECTOR = "#Codigo"
+S2_LOGIN_PASS_SELECTOR = "#contrasena"
+S2_EMPRESA_SELECTOR = "#TbEmpresa"
+S2_EMPRESA_FALLBACK_ROW = "#TbEmpresa > tbody > tr:nth-child(3) > td"
+S2_ALMACEN_BTN = "#divAlmanecesMultiple > button"
+S2_ALMACEN_LIST_ITEMS = "#divAlmanecesMultiple li"
+S2_LINEA_SELECT_IDS = ["cboLinea", "cbo_Linea", "cbLinea", "linea", "Linea"]
+S2_LINEA_CHOSEN = "#cboLinea_chosen"
+S2_LINEA_CHOSEN_INPUT = "#cboLinea_chosen > div > div > input"
+S2_LINEA_CHOSEN_RESULTS = "#cboLinea_chosen .active-result"
+S2_LINEA_CHOSEN_ALL_LI = "#cboLinea_chosen li"
+S2_LINEA_CHOSEN_EM = "#cboLinea_chosen em"
+S2_CHK_SELECTOR = "#chk"
+S2_BTN_ARBOL = "#btnArbol"
+S2_TREE_SELECTOR = "#tree"
+S2_MODAL_OK_BTN = "#mdlListaGrupo button.btn.btn-sm.btn-primary"
+S2_RADIO_EXPORTAR = "#idTabsTablas > div.widget-box > div.widget-body > div > div > div:nth-child(4) > div > label:nth-child(3) > span"
+S2_BTN_BUSCAR = "#btnBuscar"
+S2_TBODY_ROWS = "table tbody tr"
+S2_EXPORT_BTN = "#hrefExportar"
+S2_EXPORT_ICON = "#hrefExportar > i"
+S2_LOGOUT_TRIGGER = "div.navbar-buttons span"
+S2_LOGOUT_LINK = "#navbar li > ul a"
+S2_MODAL_CLEAN_SELECTORS = ".bootbox, .modal, .modal-backdrop"
+
 # Export
 REPORT_FILENAME_PREFIX = "reporte_stock_colores_"
 REPORT_FILENAME_FORMAT = "%d%m%Y"

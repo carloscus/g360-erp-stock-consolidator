@@ -10,6 +10,8 @@ Uso:
     page.add(G360Signature(mode="powered", version="3.1"))
 """
 
+from __future__ import annotations
+
 import flet as ft
 
 # Colores G360
@@ -18,6 +20,7 @@ G360_GRAY_DARK = "#94a3b8"   # dark mode
 G360_GRAY_LIGHT = "#64748b"  # light mode
 
 
+@ft.control
 class G360Signature(ft.Row):
     """
     Componente de branding G360 para Flet.
@@ -42,10 +45,14 @@ class G360Signature(ft.Row):
         self._grayscale = grayscale
         self.spacing = spacing
         self.vertical_alignment = ft.CrossAxisAlignment.CENTER
+        self._mounted = False
 
         self._mode = "own"
         self._version = None
 
+        # Durante __init__ el control aun no esta montado, por lo que los
+        # setters solo guardan el valor y diferiran el update() hasta que
+        # did_mount lo marque como montado (evita RuntimeError en Flet 1.x).
         self.mode = mode
         self.version = version
 
@@ -56,15 +63,26 @@ class G360Signature(ft.Row):
 
         self.opacity = opacity
 
+    def did_mount(self):
+        """Ciclo de vida Flet 1.x: se ejecuta al montar el control en la page."""
+        self._mounted = True
+        self.build()
+        self.update()
+
     def _default_on_hover(self, e: ft.HoverEvent):
         self.opacity = 1.0 if e.data == "true" else self._base_opacity
         self.update()
 
     def _is_dark(self) -> bool:
-        """Detecta si el tema actual es oscuro."""
-        if not self._is_mounted():
+        """Detecta si el tema actual es oscuro.
+
+        Defensivo: si el control aun no esta montado (no hay page),
+        devuelve False en lugar de lanzar AttributeError/RuntimeError.
+        """
+        try:
+            mode = self.page.theme_mode
+        except AttributeError:
             return False
-        mode = self.page.theme_mode
         if mode == ft.ThemeMode.DARK:
             return True
         if mode == ft.ThemeMode.LIGHT:
@@ -89,7 +107,8 @@ class G360Signature(ft.Row):
             return G360_GREEN, G360_GRAY_DARK
         return G360_GREEN, G360_GRAY_LIGHT
 
-    def _build(self):
+    def build(self):
+        """Construye el arbol de controles del isotipo (patron Flet 1.x)."""
         green, gray = self._get_colors()
 
         # 3 puntos verticales
@@ -147,15 +166,9 @@ class G360Signature(ft.Row):
         )
 
         self.controls = [isotype, text_row]
+        return self.controls
 
     # -- Propiedades --
-
-    def _is_mounted(self) -> bool:
-        """Verifica si el widget ya esta montado en la pagina."""
-        try:
-            return self.page is not None
-        except RuntimeError:
-            return False
 
     @property
     def mode(self) -> str:
@@ -166,8 +179,8 @@ class G360Signature(ft.Row):
         if value not in ("own", "powered"):
             raise ValueError(f"mode debe ser 'own' o 'powered', recibido: '{value}'")
         self._mode = value
-        if self._is_mounted():
-            self._build()
+        if self._mounted:
+            self.update()
 
     @property
     def version(self) -> str | None:
@@ -176,8 +189,8 @@ class G360Signature(ft.Row):
     @version.setter
     def version(self, value: str | None):
         self._version = value
-        if self._is_mounted():
-            self._build()
+        if self._mounted:
+            self.update()
 
     @property
     def grayscale(self) -> bool:
@@ -186,19 +199,8 @@ class G360Signature(ft.Row):
     @grayscale.setter
     def grayscale(self, value: bool):
         self._grayscale = value
-        if self._is_mounted():
-            self._build()
-
-    def did_mount(self):
-        """Se ejecuta cuando el widget se monta en la pagina."""
-        self._build()
-        self.update()
-
-    def update(self):
-        """Actualiza colores segun tema y refresca."""
-        if self._is_mounted():
-            self._build()
-        super().update()
+        if self._mounted:
+            self.update()
 
 
 # ============================================================
