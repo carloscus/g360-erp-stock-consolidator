@@ -139,7 +139,7 @@ class SearchOverlay:
                     ft.Container(
                         content=ft.Text(str(disp), size=14, weight=ft.FontWeight.BOLD, color=disp_color),
                         width=40,
-                        alignment=ft.alignment.center,
+                        alignment=ft.Alignment.CENTER,
                     ),
                 ], spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER),
                 padding=ft.Padding(left=12, right=12, top=8, bottom=8),
@@ -156,7 +156,7 @@ class SearchOverlay:
                 ft.Container(
                     content=ft.Text("Sin resultados", size=12, color=self.p.text_secondary, italic=True),
                     padding=ft.Padding(left=16, right=16, top=12, bottom=12),
-                    alignment=ft.alignment.center,
+                    alignment=ft.Alignment.CENTER,
                 )
             )
         else:
@@ -165,7 +165,7 @@ class SearchOverlay:
                     content=ft.Text(f"{len(self._results)} resultados  ·  Enter para ver detalle  ·  Esc para cerrar",
                                     size=10, color=self.p.text_secondary),
                     padding=ft.Padding(left=16, right=16, top=6, bottom=6),
-                    alignment=ft.alignment.center,
+                    alignment=ft.Alignment.CENTER,
                 )
             )
 

@@ -42,6 +42,7 @@ S2_LOGIN_USER_SELECTOR = "#Codigo"
 S2_LOGIN_PASS_SELECTOR = "#contrasena"
 S2_EMPRESA_SELECTOR = "#TbEmpresa"
 S2_EMPRESA_FALLBACK_ROW = "#TbEmpresa > tbody > tr:nth-child(3) > td"
+S2_EMPRESA_FALLBACK_ROW_2 = "#TbEmpresa > tbody > tr:nth-of-type(2) > td"
 S2_ALMACEN_BTN = "#divAlmanecesMultiple > button"
 S2_ALMACEN_LIST_ITEMS = "#divAlmanecesMultiple li"
 S2_LINEA_SELECT_IDS = ["cboLinea", "cbo_Linea", "cbLinea", "linea", "Linea"]

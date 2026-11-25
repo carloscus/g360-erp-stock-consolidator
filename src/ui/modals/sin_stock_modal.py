@@ -73,10 +73,10 @@ class SinStockModal:
 
         self.page._active_dialog = self._dlg
         self.page.overlay.append(self._overlay)
-        self.page.open(self._dlg)
+        self.page.show_dialog(self._dlg)
 
     def _close(self, e=None):
-        self.page.close(self._dlg)
+        self.page.pop_dialog()
         if self._overlay and self._overlay in self.page.overlay:
             self.page.overlay.remove(self._overlay)
         self.page.update()
@@ -129,7 +129,7 @@ class SinStockModal:
                         border_radius=6,
                         padding=ft.Padding(left=8, right=8, top=2, bottom=2),
                         width=55,
-                        alignment=ft.alignment.center,
+                        alignment=ft.Alignment.CENTER,
                     ),
                 ],
                 spacing=4,

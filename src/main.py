@@ -51,7 +51,7 @@ def _validar_archivo_source2(path: str) -> bool:
 def _close_dlg(page: ft.Page, extra_cb=None):
     dlg = getattr(page, '_active_dialog', None)
     if dlg:
-        page.close(dlg)
+        page.pop_dialog()
     if callable(extra_cb):
         page.run_task(extra_cb)
 
@@ -90,7 +90,7 @@ def _show_error(page: ft.Page, title: str, ex: Exception, close_cb=None, on_retr
         actions=actions,
     )
     page._active_dialog = dlg
-    page.open(dlg)
+    page.show_dialog(dlg)
 
 
 class StockConsolidatorApp:
@@ -115,8 +115,11 @@ class StockConsolidatorApp:
         self.page.window.min_height = WINDOW_MIN_HEIGHT
         self.page.on_keyboard_event = self._on_keyboard
         try:
-            self.page.window.center()
-        except AttributeError:
+            # Window.center() es async en Flet 1.x. page.run_task programa la
+            # corrutina en el loop de Flet de forma segura (funciona con o sin
+            # loop activo y sin bloquear el hilo sync de __init__).
+            self.page.run_task(self.page.window.center)
+        except Exception:
             pass
         self.page.bgcolor = LIGHT.bg
 
@@ -332,7 +335,7 @@ class StockConsolidatorApp:
             ],
         )
         self.page._active_dialog = dlg
-        self.page.open(dlg)
+        self.page.show_dialog(dlg)
 
     def _limpiar_descarga(self, download_dir: str | None):
         if download_dir and TEMP_DIR_PREFIX in download_dir:
@@ -381,7 +384,7 @@ class StockConsolidatorApp:
             self._cache_credentials()
             dlg = _dlg_ref[0]
             if dlg:
-                self.page.close(dlg)
+                self.page.pop_dialog()
             if callable(on_save_callback):
                 self.page.run_task(on_save_callback)
             else:
@@ -445,7 +448,7 @@ class StockConsolidatorApp:
         )
         _dlg_ref[0] = dlg
         self.page._active_dialog = dlg
-        self.page.open(dlg)
+        self.page.show_dialog(dlg)
 
     async def _on_download_report(self):
         if not self.productos:
@@ -465,9 +468,9 @@ class StockConsolidatorApp:
             _show_error(self.page, "Error al guardar reporte", ex)
 
     def _show_toast(self, msg: str):
-        # Flet 1.x: page.open(ctrl) abre el control; para SnackBar no hace
+        # Flet 1.x: show_dialog(ctrl) abre el control; para SnackBar no hace
         # falta asignar page.snack_bar ni marcar open=True.
-        self.page.open(ft.SnackBar(content=ft.Text(msg), duration=3000))
+        self.page.show_dialog(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
 
 def main(page: ft.Page):

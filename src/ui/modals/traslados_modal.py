@@ -91,10 +91,10 @@ class TrasladosModal:
 
         self.page._active_dialog = self._dlg
         self.page.overlay.append(self._overlay)
-        self.page.open(self._dlg)
+        self.page.show_dialog(self._dlg)
 
     def _close(self, e=None):
-        self.page.close(self._dlg)
+        self.page.pop_dialog()
         if self._overlay and self._overlay in self.page.overlay:
             self.page.overlay.remove(self._overlay)
         self.page.update()

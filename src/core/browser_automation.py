@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import asyncio
 import logging
 import os
 import shutil
@@ -153,8 +154,16 @@ async def download_source2(
             progress_callback(msg)
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=headless)
-        context = await browser.new_context(accept_downloads=True)
+        browser = await p.chromium.launch(
+            headless=headless,
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        context = await browser.new_context(
+            accept_downloads=True,
+        )
+        await context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        )
         page = await context.new_page()
 
         async def dbg(step: str):
@@ -174,22 +183,99 @@ async def download_source2(
             await page.fill(S2_LOGIN_PASS_SELECTOR, _get_pass())
             
             # Presionamos Enter y esperamos activamente por un indicador de éxito (la tabla de empresas)
-            await page.keyboard.press("Enter")
+            # Diagnóstico: capturar estado de webdriver y longitud de credenciales (sin valores)
+            webdriver_val = await page.evaluate("navigator.webdriver")
+            creds_len = len(_get_user()), len(_get_pass())
+            log(f"1a. webdriver={webdriver_val}, creds_len={creds_len}")
+
+            # Captura respuestas del servidor al endpoint Loguear (anti-bot/validación)
+            log_responses = []
+
+            async def _on_response(resp):
+                try:
+                    url = resp.url or ""
+                    if "Loguear" in url or "ControlSistemas" in url:
+                        status = resp.status
+                        body = ""
+                        try:
+                            body = await resp.text()
+                        except Exception:
+                            body = "<no-body>"
+                        log_responses.append((url, status, body[:300]))
+                        log(f"1r. Respuesta servidor: {url} -> {status} {body[:200]}")
+                except Exception:
+                    pass
+
+            page.on("response", _on_response)
+
+            async def _capture_alert():
+                msgs = []
+                for _ in range(10):  # hasta ~5s
+                    try:
+                        txt = await page.locator("#alert").inner_text(timeout=500)
+                        if txt and txt.strip() and txt not in msgs:
+                            msgs.append(txt.strip())
+                            log(f"1b. Alerta detectada: {txt.strip()}")
+                    except Exception:
+                        pass
+                    await page.wait_for_timeout(500)
+                return msgs
+
+            alert_task = asyncio.create_task(_capture_alert())
+
+            # Delay humano antes de submit para que `t` no sea demasiado pequeño
+            await page.wait_for_timeout(1800)
+
+            # Submit robusto: botón #btnIniciar primero, fallback a Enter
+            btn = page.locator("#btnIniciar")
             try:
-                # Esperar hasta 10 segundos a que aparezca el selector de empresas
-                await page.wait_for_selector(S2_EMPRESA_SELECTOR, timeout=10000)
+                if await btn.is_visible(timeout=2000):
+                    await btn.click()
+                    log("1c. Click en #btnIniciar")
+                else:
+                    await page.keyboard.press("Enter")
+                    log("1c. Enter en #contrasena (fallback)")
             except Exception:
-                await page.wait_for_load_state("load")
-            
+                await page.keyboard.press("Enter")
+                log("1c. Enter en #contrasena (fallback por excepción)")
+
+            # Esperar respuesta del servidor o indicador de éxito/fallo
+            login_ok = False
+            try:
+                await page.wait_for_selector(S2_EMPRESA_SELECTOR, timeout=8000)
+                login_ok = True
+            except Exception:
+                # Esperar a que aparezca alerta con texto
+                try:
+                    await page.wait_for_function(
+                        "document.querySelector('#alert') && document.querySelector('#alert').innerText.trim().length > 0",
+                        timeout=8000,
+                    )
+                except Exception:
+                    pass
+                await page.wait_for_timeout(1000)
+
+            msgs = await alert_task
+            if not msgs:
+                log("1b. No se detectó mensaje de alerta en #alert")
+
+            if log_responses:
+                log(f"1d. Respuestas del servidor capturadas: {len(log_responses)}")
+
             await dbg("01_login")
 
             # Detección de error: si el campo de código sigue visible, el login falló
             codigo_visible = await page.locator(S2_LOGIN_USER_SELECTOR).is_visible()
-            if codigo_visible:
-                log(f"1x. Login fallo — el formulario sigue visible en {page.url}")
+            if codigo_visible or not login_ok:
+                alert_msg = f" Última alerta: {msgs[-1]}" if msgs else ""
+                resp_msg = ""
+                if log_responses:
+                    _, status, body = log_responses[-1]
+                    resp_msg = f" Última respuesta HTTP: {status} {body[:120]}"
                 raise ValueError(
-                    "Credenciales incorrectas o sin acceso al ERP.\n"
-                    "Verifique usuario y contraseña en el diálogo de credenciales."
+                    "Credenciales incorrectas o sin acceso al ERP."
+                    f"{alert_msg}{resp_msg}"
+                    "\nVerifique usuario y contraseña en el diálogo de credenciales."
                 )
 
             # ── 2. Select company ──────────────────────────────────────
@@ -199,7 +285,13 @@ async def download_source2(
             try:
                 await page.get_by_text("ALMACENES", exact=True).click(timeout=5000)
             except Exception:
-                await page.locator(S2_EMPRESA_FALLBACK_ROW).click()
+                # Fallback robusto: fila 2 (nth-of-type) o fila 3 (nth-child)
+                for sel in [S2_EMPRESA_FALLBACK_ROW_2, S2_EMPRESA_FALLBACK_ROW]:
+                    try:
+                        await page.locator(sel).click()
+                        break
+                    except Exception:
+                        continue
             
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(2000)
@@ -208,15 +300,43 @@ async def download_source2(
             # ── 3. Navigate menu ────────────────────────────────────────
             log("3. Navegar menu 317 -> 322 -> 501")
             progress("Navegando menú...")
-            await page.locator('[id="317"] > a > b').click()
-            await page.wait_for_timeout(400)
-            await page.locator('[id="317"] > a > span').click()
-            await page.wait_for_timeout(400)
-            await page.locator('[id="317"] > a > span').click()
-            await page.wait_for_timeout(300)
-            await page.locator('[id="322"] > a > span').click()
-            await page.wait_for_timeout(300)
-            await page.locator('[id="501"] > a > span').click()
+            # Flujo nuevo del ERP (según grabación Chrome Recorder):
+            # 317 > b, luego 322 > a ("Articulo"), luego 501 > span/a ("Stock Modelo Color")
+            menu_new = [
+                ('[id="317"] > a > b', None),
+                ('[id="322"] > a', None),
+                ('[id="501"] > a > span', '[id="501"] > a'),
+            ]
+            menu_ok = False
+            for primary, fallback in menu_new:
+                try:
+                    await page.locator(primary).click(timeout=5000)
+                except Exception:
+                    if fallback:
+                        try:
+                            await page.locator(fallback).click(timeout=5000)
+                        except Exception:
+                            log(f"3x. No se pudo hacer clic en {primary} ni en {fallback}")
+                            menu_ok = False
+                            break
+                    else:
+                        log(f"3x. No se pudo hacer clic en {primary}")
+                        menu_ok = False
+                        break
+                await page.wait_for_timeout(400)
+            else:
+                menu_ok = True
+
+            if not menu_ok:
+                # Fallback al flujo viejo (317 span, 322 span, 501 span)
+                await page.locator('[id="317"] > a > span').click()
+                await page.wait_for_timeout(400)
+                await page.locator('[id="317"] > a > span').click()
+                await page.wait_for_timeout(300)
+                await page.locator('[id="322"] > a > span').click()
+                await page.wait_for_timeout(300)
+                await page.locator('[id="501"] > a > span').click()
+
             await page.wait_for_load_state("load")
             await page.wait_for_timeout(2000)
             log(f"3a. URL actual: {page.url}")

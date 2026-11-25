@@ -164,7 +164,7 @@ class Dashboard:
             visible=False,
             expand=True,
             padding=20,
-            alignment=ft.alignment.center,
+            alignment=ft.Alignment.CENTER,
         )
 
     # Column definitions shared by header & cards
@@ -257,7 +257,7 @@ class Dashboard:
             [
                 ft.Image(
                     src=logo_base64("dark" if self.modo == Modo.DARK else "light"),
-                    width=105, height=35, fit=ft.ImageFit.CONTAIN,
+                    width=105, height=35, fit=ft.BoxFit.CONTAIN,
                 ),
                 ft.Container(width=12),
                 ft.Column(
@@ -280,8 +280,8 @@ class Dashboard:
                     "S1 - Stock",
                     icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
                     style=ft.ButtonStyle(
-                        color={"": "#ffffff"},
-                        bgcolor={"": "#059669", "hovered": "#047857"},
+                        color={ft.ControlState.DEFAULT: "#ffffff"},
+                        bgcolor={ft.ControlState.DEFAULT: "#059669", ft.ControlState.HOVERED: "#047857"},
                         shape=ft.RoundedRectangleBorder(radius=10),
                         padding=ft.Padding(left=16, right=16, top=12, bottom=12),
                     ),
@@ -293,8 +293,8 @@ class Dashboard:
                     "S2 - Color",
                     icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
                     style=ft.ButtonStyle(
-                        color={"": "#ffffff"},
-                        bgcolor={"": "#059669", "hovered": "#047857"},
+                        color={ft.ControlState.DEFAULT: "#ffffff"},
+                        bgcolor={ft.ControlState.DEFAULT: "#059669", ft.ControlState.HOVERED: "#047857"},
                         shape=ft.RoundedRectangleBorder(radius=10),
                         padding=ft.Padding(left=16, right=16, top=12, bottom=12),
                     ),
@@ -956,10 +956,10 @@ class Dashboard:
         )
         self.page._active_dialog = dlg
         self.page.overlay.append(overlay)
-        self.page.open(dlg)
+        self.page.show_dialog(dlg)
 
     def _close_warehouse_dlg(self, dlg):
-        self.page.close(dlg)
+        self.page.pop_dialog()
         for ctrl in list(self.page.overlay):
             if isinstance(ctrl, ft.Container) and ctrl.content == dlg:
                 self.page.overlay.remove(ctrl)
@@ -1004,9 +1004,9 @@ class Dashboard:
         modal.show()
 
     def _show_toast(self, msg: str):
-        # Flet 1.x: page.open(ctrl) abre el control; no hace falta
+        # Flet 1.x: show_dialog(ctrl) abre el control; no hace falta
         # asignar page.snack_bar ni marcar open=True.
-        self.page.open(ft.SnackBar(content=ft.Text(msg), duration=3000))
+        self.page.show_dialog(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
     def _toggle_expand(self, sku: str):
         if sku in self.expanded:
@@ -1068,7 +1068,7 @@ class Dashboard:
                     width=26, height=26,
                     border_radius=5,
                     bgcolor=self.p.accent + "18" if i == self.current_page else "transparent",
-                    alignment=ft.alignment.center,
+                    alignment=ft.Alignment.CENTER,
                     on_click=lambda _, pg=i: self._go_to_page(pg),
                     tooltip=f"Ir a página {i + 1}",
                 ),

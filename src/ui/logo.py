@@ -4,4 +4,5 @@ _LOGO_LIGHT_B64 = "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz4KPHN2ZyB2Z
 
 
 def logo_base64(modo: str) -> str:
-    return _LOGO_DARK_B64  # CIPSA red logo for both modes
+    # Flet 1.1.3: ft.Image(src=...) acepta data URL para base64, no base64 crudo.
+    return "data:image/svg+xml;base64," + _LOGO_DARK_B64  # CIPSA red logo for both modes

@@ -48,11 +48,11 @@ class SkuDetailModal:
         )
 
         self.page._active_dialog = self.dialog
-        self.page.open(self.dialog)
+        self.page.show_dialog(self.dialog)
 
     def _close(self, e=None):
         if self.dialog:
-            self.page.close(self.dialog)
+            self.page.pop_dialog()
         self.page.update()
 
     def _header_info(self):
