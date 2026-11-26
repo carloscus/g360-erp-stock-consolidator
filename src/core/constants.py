@@ -4,10 +4,14 @@ from __future__ import annotations
 
 # Almacenes
 WAREHOUSE_PRINCIPAL = "VES"
-WAREHOUSE_KPI = "121"  # Almacén usado en KPI de filtro
+WAREHOUSE_ALTERNATIVAS = ("121", "129", "40")  # Almacenes informativos, no suman al techo VES
 
 # URLs
 SOURCE1_DEFAULT_URL = (
+    'http://appweb.cipsa.com.pe:8054/AlmacenStock/DownLoadFiles'
+    '?value={"linea":"0101","porLinea":"tbLinea","grupo":"","porGrupo":"tbGrupo","tipo":"","porTipo":"tbTipo","familia":"","porFamilia":"tbFamilia","parametroX1":"1","parametroX1":"0"}'
+)
+SOURCE1_URL_SIMPLE = (
     'http://appweb.cipsa.com.pe:8054/AlmacenStock/DownLoadFiles'
     '?value={"linea":"0101","parametroX2":"","parametroX1":"0"}'
 )
