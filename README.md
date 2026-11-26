@@ -4,7 +4,7 @@
 
 [![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/carloscus/g360-erp-stock-consolidator)
 [![Python](https://img.shields.io/badge/Python-3.11+-blue)](https://python.org)
-[![Flet](https://img.shields.io/badge/Flet-0.28.3-green)](https://flet.dev)
+[![Flet](https://img.shields.io/badge/Flet-1.1.3-green)](https://flet.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ```mermaid
@@ -15,7 +15,7 @@ flowchart TD
     C --> E[Descarga Source 2 - Colores via Playwright]
     D & E --> F[Consolidacion stock+colores]
     F --> G[Dashboard Flet interactivo]
-    G --> H[Exportacion XLSX profesional]
+    G --> H[Exportación HTML/XLSX]
 ```
 
 ---
@@ -42,7 +42,7 @@ flowchart TD
 Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de CIPSA. Descarga datos desde dos fuentes (HTTP y Playwright browser automation), los consolida y presenta en un dashboard interactivo con exportacion a Excel.
 
 **Tipo**: Desktop App (Portable)
-**Framework**: Flet 0.28.3 (Flutter-based Python)
+**Framework**: Flet 1.1.3 (Flutter-based Python)
 **Plataforma**: Windows 10/11
 **Modo**: Light/Dark con glassmorphism
 
@@ -53,7 +53,7 @@ Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de
 - **Auto-instalacion**: `run.bat` instala Python, dependencias y Chromium para Playwright
 - **Lanzador VBS**: `launch.vbs` minimiza la consola a la taskbar (icono clickeable)
 - **Acceso directo**: `create_shortcut.vbs` crea icono en el escritorio
-- **Dos fuentes de datos**: HTTP (Source 1) y Playwright browser automation (Source 2)
+- **Dos fuentes de datos**: HTTP (Source 1, con taxonomía jerárquica) y Playwright browser automation (Source 2)
 - **5 motores de lectura Excel**: openpyxl, xlrd, csv, html, xml — multi-formato
 - **Consolidacion inteligente**: Merge de stock + colores por SKU con alertas automaticas
 - **Dashboard interactivo**: Flet con tema light/dark, paginacion, filtros y sidebar de almacenes
@@ -61,7 +61,7 @@ Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de
 - **Detalle por SKU**: Modal con desglose visual por color y modelo
 - **KPIs interactivos**: Total, con stock, sin stock, traslados — clic para filtrar
 - **Modales con overlay**: Click fuera cierra cualquier modal
-- **Exportacion XLSX**: Dos hojas (Con Color / Sin Color) con formato profesional
+- **Exportación HTML (por defecto)**: reporte autocontenido con filtros/búsqueda/orden y botón para exportar XLSX embebido. Exportación XLSX opcional desde la app.
 - **Version portable**: `sync_portable.py` + `build-portable.bat` para distribucion
 
 ---
@@ -70,7 +70,7 @@ Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de
 
 | Capa | Tecnologia |
 |---|---|
-| UI | Flet 0.28.3 (Flutter-based Python) |
+| UI | Flet 1.1.3 (Flutter-based Python) |
 | Core | Python 3.11+ |
 | Excel | openpyxl, xlrd |
 | Automation | Playwright 1.62 (Source 2) |
@@ -200,7 +200,7 @@ g360-erp-stock-consolidator/
 | `build-portable.bat` | Genera ejecutable standalone con PyInstaller |
 | `sync_portable.py` | Sincroniza proyecto con carpeta portable |
 | `.env` | Configuracion de red local (URL del ERP) |
-| `.env.example` | Plantilla para crear `.env` |
+| `.env.example` | Plantilla para crear `.env` (`G360_S1_URL`, `G360_S2_URL`, ...) |
 | `run_log.txt` | Bitacora de errores (se genera al ejecutar) |
 | `INSTRUCCIONES.txt` | Manual de usuario detallado |
 

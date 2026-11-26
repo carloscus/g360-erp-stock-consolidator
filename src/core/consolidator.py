@@ -1,179 +1,171 @@
 from __future__ import annotations
 
-from collections import defaultdict
-
-from .models import (
-    Alerta,
-    AlertaSeveridad,
-    AlertaTipo,
-    ColorStock,
-    Diseno,
-    ProductoConsolidado,
+from src.core.models import (
+    ProductoConsolidado, ColorStock, Diseno, Alerta, AlertaTipo, AlertaSeveridad, Taxonomia
 )
+from src.core.constants import COLOR_SIN_COLOR
+from src.core.taxonomy import construir_indice_nombres, resolver_fallback
 
 
 def consolidar(
     source1: dict[str, dict],
     source2: dict[str, list[tuple[str, str, int]]],
+    source2_tax: dict[str, dict[str, str]] | None = None,
 ) -> list[ProductoConsolidado]:
+    """Consolida datos de Source 1 (stock ERP) y Source 2 (colores)."""
     all_skus = set(source1.keys()) | set(source2.keys())
-
-    # ── Agrupar source2 por SKU → color → modelo ──────────────────────
-    # color_totals: {sku: {color: total}}
-    # modelo_cants: {(sku, color): [(modelo, cant), ...]}
-    color_totals: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    modelo_cants: dict[tuple[str, str], list[tuple[str, int]]] = defaultdict(list)
-
-    for sku, tuples in source2.items():
-        for color, modelo, cant in tuples:
-            color_totals[sku][color] += cant
-            modelo_cants[(sku, color)].append((modelo, cant))
-
     productos: list[ProductoConsolidado] = []
 
+    s1_tax_items = {sku: info["taxonomia"] for sku, info in source1.items() if info.get("taxonomia") is not None}
+    indice_s1 = construir_indice_nombres(s1_tax_items) if s1_tax_items else {}
+
     for sku in sorted(all_skus):
-        in_s1 = sku in source1
-        in_s2 = sku in source2
+        s1 = source1.get(sku, {})
+        s2_rows = source2.get(sku, [])
 
-        info = source1.get(sku, {})
-        stock = info.get("stock", 0) or 0
-        predespacho = info.get("predespacho", 0) or 0
-        descripcion = info.get("descripcion", "") or ""
+        descripcion = s1.get("descripcion", "") or ""
+        stock = max(0, s1.get("stock", 0))
+        predespacho = max(0, s1.get("predespacho", 0))
+        disponible = max(0, stock - predespacho)
 
-        # Fallback: Si Source 1 no tiene descripción, buscar el nombre en el detalle de Source 2
-        if not descripcion and in_s2:
-            for _, mod, _ in source2[sku]:
+        tax = s1.get("taxonomia")
+        tax_fuente = "s1" if tax is not None else ""
+
+        if tax is None and source2_tax and sku in source2_tax:
+            t2 = source2_tax.get(sku) or {}
+            cand = resolver_fallback(
+                indice_s1,
+                grupo=t2.get("grupo"),
+                tipo=t2.get("tipo"),
+                familia=t2.get("familia"),
+            )
+            if cand is not None:
+                tax = cand
+                tax_fuente = "s2_fallback"
+
+        colores = _agrupar_colores(s2_rows)
+
+        # Fallback descripción: S2 modelo, luego SKU
+        if not descripcion and s2_rows:
+            for _, mod, _ in s2_rows:
                 if mod and mod.strip():
                     descripcion = mod
                     break
-        
-        # Fallback final: Si sigue sin nombre, usar el SKU como referencia
         if not descripcion:
             descripcion = f"ARTÍCULO {sku}"
 
-        modelo_base = info.get("modelo", "") or ""
-        disponible = max(0, stock - predespacho)
+        alertas = _inferir_alertas_nuevo(stock, predespacho, disponible, colores, bool(s1), bool(s2_rows))
 
-        colores: list[ColorStock] = []
-        suma_colores = 0
+        modelo = ""
+        if colores:
+            for c in colores:
+                if c.disenos:
+                    modelo = c.disenos[0].nombre
+                    break
 
-        for color_nombre, total in sorted(color_totals.get(sku, {}).items()):
-            disenos = [
-                Diseno(nombre=m, cantidad=c)
-                for m, c in modelo_cants.get((sku, color_nombre), [])
-            ]
-            if total > 0:
-                colores.append(ColorStock(nombre=color_nombre, total=total, disenos=disenos))
-                suma_colores += total
-
-        if not colores:
-            suma_colores = 0
-
-        alertas = _inferir_alertas(
-            stock=stock,
-            predespacho=predespacho,
-            suma_colores=suma_colores,
+        productos.append(ProductoConsolidado(
+            sku=sku,
+            descripcion=descripcion,
+            stock_referencial=stock,
+            predespacho_total=predespacho,
             disponible=disponible,
-            found_in_s1=in_s1,
-            found_in_s2=in_s2
-        )
-
-        productos.append(
-            ProductoConsolidado(
-                sku=sku,
-                descripcion=descripcion,
-                modelo=modelo_base,
-                stock_referencial=stock,
-                predespacho_total=predespacho,
-                disponible=disponible,
-                colores=colores,
-                alertas=alertas,
-            )
-        )
+            modelo=modelo,
+            colores=colores,
+            alertas=alertas,
+            taxonomia=tax,
+            taxonomia_fuente=tax_fuente,
+        ))
 
     return productos
 
 
-def _inferir_alertas(
+def _agrupar_colores(rows: list[tuple[str, str, int]]) -> list[ColorStock]:
+    grupos: dict[str, dict[str, int]] = {}
+    for color, modelo, cant in rows:
+        if color not in grupos:
+            grupos[color] = {}
+        grupos[color][modelo] = grupos[color].get(modelo, 0) + cant
+
+    result = []
+    for color, disenos_map in grupos.items():
+        disenos = [Diseno(nombre=m, cantidad=c) for m, c in disenos_map.items() if c > 0]
+        total = sum(d.cantidad for d in disenos)
+        if total > 0:
+            result.append(ColorStock(nombre=color, total=total, disenos=disenos))
+    return result
+
+
+def _inferir_alertas_nuevo(
     stock: int,
     predespacho: int,
-    suma_colores: int,
     disponible: int,
+    colores: list[ColorStock],
     found_in_s1: bool = True,
     found_in_s2: bool = True,
 ) -> list[Alerta]:
     alertas: list[Alerta] = []
-
-    # ── Verificación de Cruce (Cross-check) ───────────────────────────
     if not found_in_s1:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.REFERENCIA_STOCK_FALTANTE,
-                mensaje="SKU no encontrado en reporte de Stock (Source 1)",
-                severidad=AlertaSeveridad.ALTA,
-            )
-        )
-    elif not found_in_s2:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.DETALLE_COLOR_FALTANTE,
-                mensaje="Sin detalle de colores en Source 2",
-                severidad=AlertaSeveridad.INFO,
-            )
-        )
-
-    if stock == 0 and predespacho > 0:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.SIN_STOCK,
-                mensaje=f"Stock 0 con {predespacho} predespachado",
-                severidad=AlertaSeveridad.ALTA,
-            )
-        )
-
+        alertas.append(Alerta(
+            tipo=AlertaTipo.REFERENCIA_STOCK_FALTANTE,
+            mensaje="SKU no encontrado en reporte de Stock (Source 1)",
+            severidad=AlertaSeveridad.ALTA,
+        ))
+        return alertas
+    if found_in_s1 and not found_in_s2:
+        alertas.append(Alerta(
+            tipo=AlertaTipo.DETALLE_COLOR_FALTANTE,
+            mensaje="Sin detalle de colores (Source 2)",
+            severidad=AlertaSeveridad.BAJA,
+        ))
     if predespacho > stock:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.PREDESPACHO_EXCEDE_STOCK,
-                mensaje=f"Predespacho ({predespacho}) excede stock ({stock})",
-                severidad=AlertaSeveridad.ALTA,
-            )
-        )
-
-    if suma_colores > stock:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.COLORES_EXCEDEN_STOCK,
-                mensaje=f"Suma colores ({suma_colores}) excede stock ({stock})",
-                severidad=AlertaSeveridad.BAJA,
-            )
-        )
-
-    if suma_colores > predespacho and predespacho > 0:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.COLORES_EXCEDEN_STOCK,
-                mensaje=f"Colores ({suma_colores}) exceden predespacho ({predespacho})",
-                severidad=AlertaSeveridad.BAJA,
-            )
-        )
-
-    if stock > 0 and disponible == 0:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.DISPONIBLE_CERO,
-                mensaje="Stock completamente comprometido",
-                severidad=AlertaSeveridad.MEDIA,
-            )
-        )
-
-    if stock > 0 and disponible > 0 and predespacho > 0:
-        alertas.append(
-            Alerta(
-                tipo=AlertaTipo.DISPONIBLE_CERO,
-                mensaje=f"Disponible: {disponible} unidades",
-                severidad=AlertaSeveridad.INFO,
-            )
-        )
-
+        alertas.append(Alerta(
+            tipo=AlertaTipo.PREDESPACHO_EXCEDE_STOCK,
+            mensaje=f"Predespacho ({predespacho}) excede stock ({stock})",
+            severidad=AlertaSeveridad.ALTA,
+        ))
+    if stock == 0 and predespacho > 0:
+        alertas.append(Alerta(
+            tipo=AlertaTipo.SIN_STOCK,
+            mensaje="Sin stock con predespacho pendiente",
+            severidad=AlertaSeveridad.ALTA,
+        ))
+    elif disponible == 0 and stock > 0:
+        alertas.append(Alerta(
+            tipo=AlertaTipo.DISPONIBLE_CERO,
+            mensaje="Stock comprometido al 100%",
+            severidad=AlertaSeveridad.MEDIA,
+        ))
+    total_colores = sum(c.total for c in colores)
+    if total_colores > 0 and total_colores > stock:
+        alertas.append(Alerta(
+            tipo=AlertaTipo.COLORES_EXCEDEN_STOCK,
+            mensaje=f"Total colores ({total_colores}) excede stock total ({stock})",
+            severidad=AlertaSeveridad.ALTA,
+        ))
+    elif total_colores > 0 and total_colores < stock:
+        alertas.append(Alerta(
+            tipo=AlertaTipo.COLORES_MENOR_A_STOCK,
+            mensaje=f"Total colores ({total_colores}) menor a stock ({stock}); diferencia {stock - total_colores} (posible detalle incompleto en ERP)",
+            severidad=AlertaSeveridad.INFO,
+        ))
     return alertas
+
+
+def _inferir_alertas(*args, **kwargs):
+    """Compatibilidad con firma antigua: (stock, predespacho, suma_colores, disponible, found_in_s1=True, found_in_s2=True)."""
+    if kwargs:
+        stock = kwargs.get("stock", args[0] if len(args) > 0 else 0)
+        predespacho = kwargs.get("predespacho", args[1] if len(args) > 1 else 0)
+        suma_colores = kwargs.get("suma_colores", args[2] if len(args) > 2 else 0)
+        disponible = kwargs.get("disponible", args[3] if len(args) > 3 else 0)
+        found_in_s1 = kwargs.get("found_in_s1", args[4] if len(args) > 4 else True)
+        found_in_s2 = kwargs.get("found_in_s2", args[5] if len(args) > 5 else True)
+    else:
+        stock = args[0] if len(args) > 0 else 0
+        predespacho = args[1] if len(args) > 1 else 0
+        suma_colores = args[2] if len(args) > 2 else 0
+        disponible = args[3] if len(args) > 3 else 0
+        found_in_s1 = args[4] if len(args) > 4 else True
+        found_in_s2 = args[5] if len(args) > 5 else True
+    colores = [ColorStock(nombre="__x__", total=int(suma_colores), disenos=[])] if suma_colores else []
+    return _inferir_alertas_nuevo(int(stock), int(predespacho), int(disponible), colores, bool(found_in_s1), bool(found_in_s2))

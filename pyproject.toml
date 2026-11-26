@@ -4,7 +4,7 @@ version = "1.2.0"
 description = "G360 - Stock Color Consolidator: descarga, consolida y genera reportes XLSX de stock con colores."
 requires-python = ">=3.12"
 dependencies = [
-    "flet[desktop]==0.28.3",
+    "flet[desktop]>1.0.5,<2.0",
     "openpyxl>=3.1.0",
     "xlrd>=2.0.0",
     "pandas>=2.0.0",

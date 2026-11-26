@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import flet as ft
+from src.core.color_utils import color_hexes
 from src.core.models import ProductoConsolidado, ColorStock
 from src.config.theme import Paleta
 
@@ -47,24 +48,12 @@ class SkuDetailModal:
             shape=ft.RoundedRectangleBorder(radius=16),
         )
 
-        self._overlay = ft.Container(
-            content=self.dialog,
-            bgcolor="rgba(0,0,0,0.4)",
-            expand=True,
-            on_click=self._close,
-            on_hover=lambda e: None,
-        )
-
         self.page._active_dialog = self.dialog
-        self.page.overlay.append(self._overlay)
-        self.dialog.open = True
-        self.page.update()
+        self.page.show_dialog(self.dialog)
 
     def _close(self, e=None):
         if self.dialog:
-            self.dialog.open = False
-        if hasattr(self, '_overlay') and self._overlay and self._overlay in self.page.overlay:
-            self.page.overlay.remove(self._overlay)
+            self.page.pop_dialog()
         self.page.update()
 
     def _header_info(self):
@@ -132,7 +121,7 @@ class SkuDetailModal:
 
     def _color_section(self, color: ColorStock, max_total: int) -> ft.Container:
         bar_width = max(4, int((color.total / max_total) * 100)) if max_total > 0 else 4
-        bar_color = self._get_color_hex(color.nombre)
+        bar_color = color_hexes(color.nombre, 3)[0]
 
         disenos_rows: list[ft.Control] = []
         for d in color.disenos:
@@ -168,7 +157,7 @@ class SkuDetailModal:
                     ft.Container(
                         content=ft.Row(
                             [
-                                ft.Icon(ft.Icons.CIRCLE, size=14, color=bar_color),
+                                self._color_dots(color.nombre),
                                 ft.Text(color.nombre, size=14, weight=ft.FontWeight.W_600, color=self.p.text),
                                 ft.Container(expand=True),
                                 ft.Text(str(color.total), size=14, weight=ft.FontWeight.BOLD, color=self.p.text),
@@ -198,38 +187,13 @@ class SkuDetailModal:
             padding=ft.Padding(left=12, right=12, top=12, bottom=12),
         )
 
-    def _get_color_hex(self, nombre: str) -> str:
-        base = {
-            "rojo": "#ef4444", "roj": "#ef4444",
-            "verde": "#22c55e", "ver": "#22c55e",
-            "azul": "#3b82f6", "azu": "#3b82f6",
-            "amarillo": "#eab308", "ama": "#eab308",
-            "naranja": "#f97316",
-            "violeta": "#8b5cf6",
-            "rosa": "#ec4899", "ros": "#ec4899",
-            "negro": "#1e293b", "neg": "#1e293b",
-            "blanco": "#f8fafc", "bla": "#94a3b8",
-            "marron": "#92400e",
-            "gris": "#94a3b8",
-            "celeste": "#38bdf8", "cel": "#38bdf8",
-            "lila": "#a78bfa", "lil": "#a78bfa",
-            "turquesa": "#14b8a6",
-            "fucsia": "#d946ef", "fuc": "#d946ef",
-            "magenta": "#ec4899", "mag": "#ec4899",
-            "dorado": "#f59e0b", "dor": "#f59e0b",
-            "plateado": "#94a3b8", "plata": "#94a3b8",
-            "morado": "#8b5cf6",
-            "coral": "#fb7185",
-            "salmon": "#fb923c",
-        }
-
-        lower = nombre.lower().replace(" ", "").replace("/", "-").replace("_", "-")
-        # Try exact match first
-        if lower in base:
-            return base[lower]
-        # Try extracting known color codes from compound names (BLA-CEL-AZU, etc)
-        parts = lower.replace("-", " ").split()
-        for part in parts:
-            if part in base:
-                return base[part]
-        return self.p.accent
+    def _color_dots(self, nombre: str) -> ft.Control:
+        hexes = color_hexes(nombre, 3)
+        dots = []
+        for i, hx in enumerate(hexes[:3]):
+            dots.append(ft.Container(
+                width=12, height=12, border_radius=6, bgcolor=hx,
+                border=ft.Border(top=ft.BorderSide(1, self.p.border), left=ft.BorderSide(1, self.p.border), right=ft.BorderSide(1, self.p.border), bottom=ft.BorderSide(1, self.p.border)),
+                tooltip=nombre if i == 0 else None,
+            ))
+        return ft.Row(dots, spacing=3, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)

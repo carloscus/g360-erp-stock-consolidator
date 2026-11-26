@@ -15,7 +15,7 @@ import flet as ft
 
 # Core imports
 from src.config.theme import LIGHT, DARK, Modo
-from src.core.parsers import parse_source2, agregar_almacenes
+from src.core.parsers import parse_source2, parse_source2_con_taxonomia, agregar_almacenes
 from src.core.consolidator import consolidar
 from src.core.downloader import download_source1
 from src.core.browser_automation import download_source2 as browser_download_source2
@@ -28,7 +28,7 @@ from src.core.constants import (
     TEMP_DIR_PREFIX,
 )
 from src.core.errors import friendly_error
-from src.core.report import generar_reporte_xlsx
+from src.core.report import generar_reporte_xlsx, generar_reporte_html
 
 # UI imports
 from src.ui.dashboard import Dashboard
@@ -51,8 +51,7 @@ def _validar_archivo_source2(path: str) -> bool:
 def _close_dlg(page: ft.Page, extra_cb=None):
     dlg = getattr(page, '_active_dialog', None)
     if dlg:
-        page.close(dlg)
-    page.update()
+        page.pop_dialog()
     if callable(extra_cb):
         page.run_task(extra_cb)
 
@@ -91,9 +90,7 @@ def _show_error(page: ft.Page, title: str, ex: Exception, close_cb=None, on_retr
         actions=actions,
     )
     page._active_dialog = dlg
-    page.open(dlg)
-    dlg.open = True
-    page.update()
+    page.show_dialog(dlg)
 
 
 class StockConsolidatorApp:
@@ -102,6 +99,7 @@ class StockConsolidatorApp:
         self.modo = Modo.LIGHT
         self.source1_raw: dict[str, dict[str, dict]] = {}
         self.source2_data: dict[str, list[tuple[str, str, int]]] = {}
+        self.source2_tax: dict[str, dict[str, str]] = {}
         self.productos: list[ProductoConsolidado] = []
         self.dashboard: Dashboard | None = None
         self._creds: dict[str, str] = self._load_cached_credentials()
@@ -112,14 +110,17 @@ class StockConsolidatorApp:
         self.page.title = "Stock Color Consolidator - CIPSA"
         self.page.theme_mode = ft.ThemeMode.LIGHT
         self.page.padding = 0
-        self.page.window_width = WINDOW_WIDTH
-        self.page.window_height = WINDOW_HEIGHT
-        self.page.window_min_width = WINDOW_MIN_WIDTH
-        self.page.window_min_height = WINDOW_MIN_HEIGHT
+        self.page.window.width = WINDOW_WIDTH
+        self.page.window.height = WINDOW_HEIGHT
+        self.page.window.min_width = WINDOW_MIN_WIDTH
+        self.page.window.min_height = WINDOW_MIN_HEIGHT
         self.page.on_keyboard_event = self._on_keyboard
         try:
-            self.page.window_center()
-        except AttributeError:
+            # Window.center() es async en Flet 1.x. page.run_task programa la
+            # corrutina en el loop de Flet de forma segura (funciona con o sin
+            # loop activo y sin bloquear el hilo sync de __init__).
+            self.page.run_task(self.page.window.center)
+        except Exception:
             pass
         self.page.bgcolor = LIGHT.bg
 
@@ -178,12 +179,14 @@ class StockConsolidatorApp:
                 self._run_download_source1,
             )
             return
-        self._run_download_source1()
+        self.page.run_task(self._run_download_source1)
 
-    def _run_download_source1(self):
+    async def _run_download_source1(self):
         self.dashboard.set_loading(True, "Descargando Source 1...")
         try:
-            result = download_source1()
+            # download_source1 es sync (requests); en Flet 1.x se ejecuta
+            # fuera del event loop para no congelar la UI (single-thread).
+            result = await asyncio.to_thread(download_source1)
             if not result:
                 self.dashboard.set_loading(False)
                 self._show_toast("No se obtuvieron datos del servidor.")
@@ -192,6 +195,7 @@ class StockConsolidatorApp:
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                getattr(self, "source2_tax", None),
             )
             if self.dashboard:
                 self.dashboard.set_source1_raw(self.source1_raw)
@@ -252,7 +256,7 @@ class StockConsolidatorApp:
                 return
 
             self.dashboard.set_loading(True, "Procesando colores...")
-            self.source2_data = parse_source2(path)
+            self.source2_data, self.source2_tax = parse_source2_con_taxonomia(path)
             if not self.source2_data:
                 self.dashboard.set_loading(False)
                 self._show_toast("El archivo descargado no contiene datos de colores. Revise logs.")
@@ -260,6 +264,7 @@ class StockConsolidatorApp:
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                self.source2_tax,
             )
             if self.dashboard:
                 self.dashboard.set_productos(self.productos)
@@ -303,10 +308,11 @@ class StockConsolidatorApp:
 
         self.dashboard.set_loading(True, "Procesando archivo de colores...")
         try:
-            self.source2_data = parse_source2(path)
+            self.source2_data, self.source2_tax = parse_source2_con_taxonomia(path)
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                self.source2_tax,
             )
 
             if self.dashboard:
@@ -333,8 +339,7 @@ class StockConsolidatorApp:
             ],
         )
         self.page._active_dialog = dlg
-        self.page.open(dlg)
-        self.page.update()
+        self.page.show_dialog(dlg)
 
     def _limpiar_descarga(self, download_dir: str | None):
         if download_dir and TEMP_DIR_PREFIX in download_dir:
@@ -383,8 +388,7 @@ class StockConsolidatorApp:
             self._cache_credentials()
             dlg = _dlg_ref[0]
             if dlg:
-                dlg.open = False
-                self.page.update()
+                self.page.pop_dialog()
             if callable(on_save_callback):
                 self.page.run_task(on_save_callback)
             else:
@@ -448,31 +452,33 @@ class StockConsolidatorApp:
         )
         _dlg_ref[0] = dlg
         self.page._active_dialog = dlg
-        self.page.open(dlg)
-        self.page.update()
+        self.page.show_dialog(dlg)
 
-    async def _on_download_report(self):
+    async def _on_download_report(self, fmt: str = "html"):
         if not self.productos:
             self._show_toast("No hay datos. Cargue Source 1 y Source 2 primero.")
             return
         desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-        filename = f"reporte_stock_colores_{datetime.now():%d%m%Y}.xlsx"
+        ext = "html" if fmt == "html" else "xlsx"
+        filename = f"reporte_stock_colores_{datetime.now():%d%m%Y}.{ext}"
         path = os.path.join(desktop, filename)
         try:
             os.environ["G360_S2_USER"] = self._creds.get("user", "")
-            generar_reporte_xlsx(self.productos, path, self.source1_raw)
+            if fmt == "html":
+                generar_reporte_html(self.productos, path, self.source1_raw)
+            else:
+                generar_reporte_xlsx(self.productos, path, self.source1_raw)
             subprocess.Popen(["explorer", f"/select,{os.path.normpath(path)}"])
-            self._show_toast(f"Reporte guardado en Escritorio")
+            self._show_toast(f"Reporte {ext.upper()} guardado en Escritorio")
         except Exception as ex:
             import traceback
             traceback.print_exc()
             _show_error(self.page, "Error al guardar reporte", ex)
 
     def _show_toast(self, msg: str):
-        snack = ft.SnackBar(content=ft.Text(msg), duration=3000)
-        self.page.snack_bar = snack
-        snack.open = True
-        self.page.update()
+        # Flet 1.x: show_dialog(ctrl) abre el control; para SnackBar no hace
+        # falta asignar page.snack_bar ni marcar open=True.
+        self.page.show_dialog(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
 
 def main(page: ft.Page):

@@ -83,20 +83,16 @@ class TrasladosModal:
 
         self._overlay = ft.Container(
             content=self._dlg,
-            bgcolor="rgba(0,0,0,0.4)",
+            bgcolor=self.p.overlay,
             expand=True,
-            on_click=self._close,
-            on_hover=lambda e: None,
         )
 
         self.page._active_dialog = self._dlg
         self.page.overlay.append(self._overlay)
-        self._dlg.open = True
-        self.page.update()
+        self.page.show_dialog(self._dlg)
 
     def _close(self, e=None):
-        if self._dlg:
-            self._dlg.open = False
+        self.page.pop_dialog()
         if self._overlay and self._overlay in self.page.overlay:
             self.page.overlay.remove(self._overlay)
         self.page.update()

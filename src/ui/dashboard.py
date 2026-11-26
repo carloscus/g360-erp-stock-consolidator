@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import flet as ft
 from src.config.theme import LIGHT, DARK, Paleta, Modo, kpi_config
+from src.core.color_utils import color_hexes
 from src.core.helpers import producto_tiene_traslado
 from src.core.models import ProductoConsolidado, AlertaSeveridad, Alerta, AlertaTipo
 from src.core.constants import COLOR_SIN_COLOR
@@ -51,7 +52,9 @@ class Dashboard:
         self._on_load_s2 = None
         self._on_load_s2_manual = None
         self.filtro_color = "con"
-        self.sort_col = 0
+        self.filtro_tax = {"linea": "", "grupo": "", "tipo": "", "familia": ""}
+        self._tax_dropdowns = {}
+        self.sort_col = -1  # -1 = taxonomía por defecto
         self.sort_asc = True
         self.source1_raw: dict[str, dict[str, dict]] = {}
         self._active_warehouse: str | None = None
@@ -160,11 +163,11 @@ class Dashboard:
                 [ft.Container(expand=True), self._loading_bar, ft.Container(expand=True)],
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            bgcolor="rgba(0,0,0,0.6)",
+            bgcolor=self.p.overlay_strong,
             visible=False,
             expand=True,
             padding=20,
-            alignment=ft.alignment.center,
+            alignment=ft.Alignment.CENTER,
         )
 
     # Column definitions shared by header & cards
@@ -257,7 +260,7 @@ class Dashboard:
             [
                 ft.Image(
                     src=logo_base64("dark" if self.modo == Modo.DARK else "light"),
-                    width=105, height=35, fit=ft.ImageFit.CONTAIN,
+                    width=105, height=35, fit=ft.BoxFit.CONTAIN,
                 ),
                 ft.Container(width=12),
                 ft.Column(
@@ -280,8 +283,8 @@ class Dashboard:
                     "S1 - Stock",
                     icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
                     style=ft.ButtonStyle(
-                        color={"": "#ffffff"},
-                        bgcolor={"": "#059669", "hovered": "#047857"},
+                        color={ft.ControlState.DEFAULT: self.p.on_accent},
+                        bgcolor={ft.ControlState.DEFAULT: self.p.accent, ft.ControlState.HOVERED: self.p.accent_hover},
                         shape=ft.RoundedRectangleBorder(radius=10),
                         padding=ft.Padding(left=16, right=16, top=12, bottom=12),
                     ),
@@ -293,8 +296,8 @@ class Dashboard:
                     "S2 - Color",
                     icon=ft.Icons.CLOUD_DOWNLOAD_OUTLINED,
                     style=ft.ButtonStyle(
-                        color={"": "#ffffff"},
-                        bgcolor={"": "#059669", "hovered": "#047857"},
+                        color={ft.ControlState.DEFAULT: self.p.on_accent},
+                        bgcolor={ft.ControlState.DEFAULT: self.p.accent, ft.ControlState.HOVERED: self.p.accent_hover},
                         shape=ft.RoundedRectangleBorder(radius=10),
                         padding=ft.Padding(left=16, right=16, top=12, bottom=12),
                     ),
@@ -318,12 +321,15 @@ class Dashboard:
                     tooltip="Configurar credenciales ERP",
                 ),
                 ft.Container(width=2),
-                ft.IconButton(
+                ft.PopupMenuButton(
                     icon=ft.Icons.DOWNLOAD,
                     icon_size=20,
                     icon_color=self.p.text_secondary,
-                    on_click=self._on_download_report,
-                    tooltip="Descargar reporte XLSX",
+                    tooltip="Exportar reporte",
+                    items=[
+                        ft.PopupMenuItem(content="Exportar HTML (recomendado)", icon=ft.Icons.LANGUAGE, on_click=lambda _, f="html": self.page.run_task(self._on_download_report, f)),
+                        ft.PopupMenuItem(content="Exportar XLSX", icon=ft.Icons.TABLE_VIEW, on_click=lambda _, f="xlsx": self.page.run_task(self._on_download_report, f)),
+                    ],
                 ),
                 ft.Container(width=2),
                 ft.IconButton(
@@ -368,27 +374,36 @@ class Dashboard:
     def _kpi_card(self, valor: int, label: str, icon: str, color: str, kpi_key: str, compact: bool = False, idle_bg: str | None = None, hover_bg: str | None = None) -> ft.Container:
         c = color
         is_dark = self.modo == Modo.DARK
-        base_idle = idle_bg or (c + "12" if is_dark else c + "06")
-        base_hover = hover_bg or (c + "22" if is_dark else c + "14")
-        active_a = (c + "50" if is_dark else c + "30")
-        border_off = c + "30" if is_dark else c + "18"
-        border_hov = c + "70" if is_dark else c + "50"
+        base_idle = idle_bg or self.p.surface
+        base_hover = hover_bg or self.p.surface_hover
+        border_idle = self.p.border
+        border_active = c + ("CC" if is_dark else "99")
+        shadow_idle = [
+            ft.BoxShadow(blur_radius=2, spread_radius=0, color="rgba(0,0,0,0.20)" if is_dark else "rgba(15,23,42,0.04)", offset=ft.Offset(0, 1)),
+            ft.BoxShadow(blur_radius=10, spread_radius=-2, color="rgba(0,0,0,0.18)" if is_dark else "rgba(15,23,42,0.03)", offset=ft.Offset(0, 4)),
+        ]
+        shadow_hover = [
+            ft.BoxShadow(blur_radius=3, spread_radius=0, color="rgba(0,0,0,0.28)" if is_dark else "rgba(15,23,42,0.06)", offset=ft.Offset(0, 2)),
+            ft.BoxShadow(blur_radius=14, spread_radius=-2, color="rgba(0,0,0,0.22)" if is_dark else "rgba(15,23,42,0.05)", offset=ft.Offset(0, 6)),
+        ]
 
         def _on_hover(e):
             card = e.control
             is_active = self._filtro_kpi == kpi_key
             if e.data == "true":
-                card.bgcolor = (c + "65" if is_dark else c + "45") if is_active else base_hover
-                card.border = ft.Border(top=ft.BorderSide(2, c if is_active else border_hov), left=ft.BorderSide(2, c if is_active else border_hov), right=ft.BorderSide(2, c if is_active else border_hov), bottom=ft.BorderSide(2, c if is_active else border_hov))
+                card.bgcolor = base_hover
+                card.border = ft.Border(top=ft.BorderSide(1.5, border_active if is_active else self.p.text_secondary), left=ft.BorderSide(1.5, border_active if is_active else self.p.text_secondary), right=ft.BorderSide(1.5, border_active if is_active else self.p.text_secondary), bottom=ft.BorderSide(1.5, border_active if is_active else self.p.text_secondary))
+                card.shadow = shadow_hover
             else:
-                card.bgcolor = active_a if is_active else base_idle
-                card.border = ft.Border(top=ft.BorderSide(1.5, c if is_active else border_off), left=ft.BorderSide(1.5, c if is_active else border_off), right=ft.BorderSide(1.5, c if is_active else border_off), bottom=ft.BorderSide(1.5, c if is_active else border_off))
+                card.bgcolor = base_hover if is_active else base_idle
+                card.border = ft.Border(top=ft.BorderSide(1.5, border_active if is_active else border_idle), left=ft.BorderSide(1.5, border_active if is_active else border_idle), right=ft.BorderSide(1.5, border_active if is_active else border_idle), bottom=ft.BorderSide(1.5, border_active if is_active else border_idle))
+                card.shadow = shadow_idle
             self.page.update()
 
-        icon_pad = 8 if compact else 12
-        icon_size = 18 if compact else 22
+        icon_pad = 8 if compact else 10
+        icon_size = 18 if compact else 20
         val_size = 20 if compact else 24
-        pad = ft.Padding(left=12, right=12, top=10, bottom=10) if compact else ft.Padding(left=16, right=16, top=16, bottom=16)
+        pad = ft.Padding(left=12, right=12, top=10, bottom=10) if compact else ft.Padding(left=14, right=14, top=14, bottom=14)
 
         kpi_tooltips = {
             "total": "Mostrar todos los productos",
@@ -396,42 +411,105 @@ class Dashboard:
             "sin_stock": "Ver productos sin stock disponible",
             "traslados": "Ver productos pendientes de traslado",
         }
+        is_active = self._filtro_kpi == kpi_key
 
         return ft.Container(
             content=ft.Row(
                 [
                     ft.Container(
-                        content=ft.Icon(icon, size=icon_size, color=c),
-                        bgcolor=(c + "20" if is_dark else c + "14"),
-                        border_radius=12,
-                        padding=icon_pad,
+                        content=ft.Icon(icon, size=20, color=c),
+                        bgcolor=c + ("14" if is_dark else "10"),
+                        border=ft.Border(top=ft.BorderSide(1, c + "20"), left=ft.BorderSide(1, c + "20"), right=ft.BorderSide(1, c + "20"), bottom=ft.BorderSide(1, c + "20")),
+                        border_radius=10,
+                        width=36,
+                        height=36,
+                        alignment=ft.Alignment.CENTER,
                     ),
                     ft.Column(
                         [
                             ft.Text(str(valor), size=val_size, weight=ft.FontWeight.BOLD, color=self.p.text),
-                            ft.Text(label, size=13, color=self.p.text_secondary, weight=ft.FontWeight.W_500),
+                            ft.Text(label, size=12, color=self.p.text_secondary, weight=ft.FontWeight.W_500),
                         ],
                         spacing=2,
                         expand=True,
                     ),
                 ],
-                spacing=14,
+                spacing=12,
                 vertical_alignment=ft.CrossAxisAlignment.CENTER,
             ),
-            bgcolor=base_idle,
-            border_radius=14,
-            border=ft.Border(top=ft.BorderSide(1.5, border_off), left=ft.BorderSide(1.5, border_off), right=ft.BorderSide(1.5, border_off), bottom=ft.BorderSide(1.5, border_off)),
-            shadow=[
-                ft.BoxShadow(blur_radius=8, spread_radius=-2, color=c + "0C", offset=ft.Offset(0, 2)),
-                ft.BoxShadow(blur_radius=16, spread_radius=-4, color=c + "08", offset=ft.Offset(0, 6)),
-            ],
+            bgcolor=base_hover if is_active else base_idle,
+            border_radius=12,
+            border=ft.Border(top=ft.BorderSide(1.5, border_active if is_active else border_idle), left=ft.BorderSide(1.5, border_active if is_active else border_idle), right=ft.BorderSide(1.5, border_active if is_active else border_idle), bottom=ft.BorderSide(1.5, border_active if is_active else border_idle)),
+            shadow=shadow_idle,
             padding=pad,
             expand=True,
-            animate=ft.Animation(200, "ease"),
+            animate=ft.Animation(180, "ease"),
             on_click=lambda _, k=kpi_key: self._on_kpi_click(k),
             on_hover=_on_hover,
             tooltip=kpi_tooltips.get(kpi_key, ""),
         )
+
+
+    def _tax_options_for(self, nivel: str) -> list[ft.DropdownOption]:
+        niveles = ["grupo", "tipo", "familia"]
+        vals = set()
+        for prod in self.productos:
+            t = prod.taxonomia
+            if not t:
+                continue
+            include = True
+            for n in niveles:
+                if n == nivel:
+                    break
+                sel = self.filtro_tax.get(n, "")
+                if sel:
+                    c = getattr(t, n)
+                    if not c or c.id != sel:
+                        include = False
+                        break
+            if not include:
+                continue
+            c = getattr(t, nivel)
+            if c and c.id:
+                vals.add((c.id, c.etiqueta))
+        items = [ft.DropdownOption(key="", text="Todos")]
+        for id_, label in sorted(vals, key=lambda x: x[1]):
+            items.append(ft.DropdownOption(key=id_, text=label))
+        return items
+
+    def _build_tax_sidebar_section(self) -> list[ft.Control]:
+        controls = [ft.Container(height=8), ft.Text("Taxonomía", size=12, weight=ft.FontWeight.W_600, color=self.p.text_secondary)]
+        for n, label in [("grupo","Grupo"),("tipo","Tipo"),("familia","Familia")]:
+            dd = ft.Dropdown(
+                label=label,
+                value=self.filtro_tax.get(n, ""),
+                options=self._tax_options_for(n),
+                dense=True,
+                text_size=12,
+                label_style=ft.TextStyle(size=11),
+                on_select=lambda e, nivel=n: self._on_tax_filter_change(nivel, e.control.value or ""),
+            )
+            self._tax_dropdowns[n] = dd
+            controls.append(dd)
+        return controls
+
+    def _on_tax_filter_change(self, nivel: str, value: str):
+        self.filtro_tax[nivel] = value
+        order = ["grupo", "tipo", "familia"]
+        if nivel in order:
+            idx = order.index(nivel)
+            for inf in order[idx+1:]:
+                self.filtro_tax[inf] = ""
+        # actualizar opciones dependientes en controles existentes
+        for n in order:
+            dd = self._tax_dropdowns.get(n)
+            if dd is not None:
+                dd.options = self._tax_options_for(n)
+                dd.value = self.filtro_tax.get(n, "")
+        self.current_page = 0
+        self._refresh_list()
+        if self.page:
+            self.page.update()
 
     def _build_filters(self):
         self._alerta_checkbox = ft.Checkbox(
@@ -584,7 +662,8 @@ class Dashboard:
             padding=ft.Padding(left=8, right=8, top=8, bottom=4),
         )
 
-        return [header] + btns + [color_header] + color_btns + [clear_btn] + [ft.Container(expand=True), g360_footer]
+        tax_section = self._build_tax_sidebar_section()
+        return [header] + btns + [color_header] + color_btns + tax_section + [clear_btn] + [ft.Container(expand=True), g360_footer]
 
     def _color_filter_sidebar_btns(self) -> list[ft.Control]:
         is_dark = self.modo == Modo.DARK
@@ -630,7 +709,7 @@ class Dashboard:
                 scroll=ft.ScrollMode.AUTO,
                 expand=True,
             ),
-            width=170,
+            width=220,
             bgcolor=self.p.surface,
             border_radius=12,
             border=ft.Border(top=ft.BorderSide(1, self.p.glass_border), left=ft.BorderSide(1, self.p.glass_border), right=ft.BorderSide(1, self.p.glass_border), bottom=ft.BorderSide(1, self.p.glass_border)),
@@ -679,6 +758,20 @@ class Dashboard:
 
     # ── Sort ─────────────────────────────────────────────────────────────
 
+
+
+
+    def _color_dots(self, nombre: str) -> list[ft.Control]:
+        hexes = color_hexes(nombre, 3)
+        light = {"#f8fafc", "#ffffff", "#94a3b8", "#cbd5e1", "#e2e8f0", "#d6c7a1", "#e7d9b9"}
+        dots = []
+        for hx in hexes:
+            dots.append(ft.Container(
+                width=10, height=10, border_radius=5, bgcolor=hx,
+                border=ft.Border(top=ft.BorderSide(1, self.p.border), left=ft.BorderSide(1, self.p.border), right=ft.BorderSide(1, self.p.border), bottom=ft.BorderSide(1, self.p.border)) if hx.lower() in light else None,
+            ))
+        return dots
+
     def _on_sort(self, e, idx: int):
         self.sort_asc = not self.sort_asc if self.sort_col == idx else True
         self.sort_col = idx
@@ -687,6 +780,14 @@ class Dashboard:
     def _sort_key(self, p: ProductoConsolidado):
         k = self.sort_col
         wh = self._active_warehouse
+        if k == -1:
+            t = p.taxonomia
+            return (
+                (t.grupo.id or t.grupo.nombre) if t and t.grupo else "zzz",
+                (t.tipo.id or t.tipo.nombre) if t and t.tipo else "zzz",
+                (t.familia.id or t.familia.nombre) if t and t.familia else "zzz",
+                p.sku,
+            )
         if k == 0:
             return p.sku
         if k == 1:
@@ -849,7 +950,7 @@ class Dashboard:
             shadow=ft.BoxShadow(
                 spread_radius=0,
                 blur_radius=6,
-                color="rgba(15,23,42,0.03)" if self.modo == Modo.LIGHT else "rgba(0,0,0,0.25)",
+                color=self.p.shadow,
                 offset=ft.Offset(0, 2),
             ),
             on_click=lambda _, sku=p.sku: self._toggle_expand(sku),
@@ -871,22 +972,35 @@ class Dashboard:
                             ft.Text("Color", size=11, weight=ft.FontWeight.BOLD, color=self.p.text_secondary, expand=2),
                             ft.Text("Cant", size=11, weight=ft.FontWeight.BOLD, color=self.p.text_secondary, width=50, text_align=ft.TextAlign.RIGHT),
                         ], spacing=3),
-                        padding=ft.Padding(left=28, right=4, top=2, bottom=1),
+                        padding=ft.Padding(left=28, right=8, top=4, bottom=2),
                     )
                 ]
+                max_cant = max((r[2] for r in sub_rows), default=1) or 1
                 for modelo, color, cant in sub_rows:
+                    bar_w = max(6, int((cant / max_cant) * 60))
                     sub_controls.append(
                         ft.Container(
                             content=ft.Row([
-                                ft.Text(modelo, size=12, color=self.p.text, expand=3),
-                                ft.Text(color, size=12, color=self.p.text_secondary, expand=2),
-                                ft.Text(str(cant), size=12, weight=ft.FontWeight.BOLD, color=self.p.text,
-                                        width=50, text_align=ft.TextAlign.RIGHT),
-                            ], spacing=3),
-                            padding=ft.Padding(left=28, right=4, top=2, bottom=2),
+                                ft.Text(modelo or "S/M", size=12, color=self.p.text, expand=3),
+                                ft.Row([
+                                    ft.Row(self._color_dots(color), spacing=2, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                                    ft.Text(color, size=12, color=self.p.text_secondary),
+                                ], spacing=6, expand=2, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                                ft.Row([
+                                    ft.Container(width=bar_w, height=6, border_radius=3, bgcolor=self.p.text_secondary + "55"),
+                                    ft.Text(str(cant), size=12, weight=ft.FontWeight.BOLD, color=self.p.text,
+                                            width=34, text_align=ft.TextAlign.RIGHT),
+                                ], width=110, spacing=6, alignment=ft.MainAxisAlignment.END, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                            ], spacing=3, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                            padding=ft.Padding(left=28, right=8, top=4, bottom=4),
+                            border_radius=6,
+                            bgcolor=self.p.surface,
                         )
                     )
-                items.append(ft.Column(sub_controls, spacing=0))
+                items.append(ft.Container(
+                    content=ft.Column(sub_controls, spacing=2),
+                    padding=ft.Padding(left=8, right=0, top=2, bottom=6),
+                ))
 
         return ft.Column(items, spacing=0)
 
@@ -956,11 +1070,10 @@ class Dashboard:
         )
         self.page._active_dialog = dlg
         self.page.overlay.append(overlay)
-        dlg.open = True
-        self.page.update()
+        self.page.show_dialog(dlg)
 
     def _close_warehouse_dlg(self, dlg):
-        dlg.open = False
+        self.page.pop_dialog()
         for ctrl in list(self.page.overlay):
             if isinstance(ctrl, ft.Container) and ctrl.content == dlg:
                 self.page.overlay.remove(ctrl)
@@ -982,7 +1095,7 @@ class Dashboard:
             e.control.shadow = ft.BoxShadow(
                 spread_radius=0,
                 blur_radius=6,
-                color="rgba(15,23,42,0.03)" if self.modo == Modo.LIGHT else "rgba(0,0,0,0.25)",
+                color=self.p.shadow,
                 offset=ft.Offset(0, 2),
             )
         self.page.update()
@@ -1005,10 +1118,9 @@ class Dashboard:
         modal.show()
 
     def _show_toast(self, msg: str):
-        snack = ft.SnackBar(content=ft.Text(msg), duration=3000)
-        self.page.snack_bar = snack
-        snack.open = True
-        self.page.update()
+        # Flet 1.x: show_dialog(ctrl) abre el control; no hace falta
+        # asignar page.snack_bar ni marcar open=True.
+        self.page.show_dialog(ft.SnackBar(content=ft.Text(msg), duration=3000))
 
     def _toggle_expand(self, sku: str):
         if sku in self.expanded:
@@ -1070,7 +1182,7 @@ class Dashboard:
                     width=26, height=26,
                     border_radius=5,
                     bgcolor=self.p.accent + "18" if i == self.current_page else "transparent",
-                    alignment=ft.alignment.center,
+                    alignment=ft.Alignment.CENTER,
                     on_click=lambda _, pg=i: self._go_to_page(pg),
                     tooltip=f"Ir a página {i + 1}",
                 ),
@@ -1178,6 +1290,10 @@ class Dashboard:
                 p for p in filtered
                 if self._warehouse_stock(self._active_warehouse, p.sku) > 0
             ]
+        # filtro taxonomía
+        for nivel, val in self.filtro_tax.items():
+            if val:
+                filtered = [p for p in filtered if p.taxonomia and getattr(p.taxonomia, nivel) and getattr(p.taxonomia, nivel).id == val]
         self.productos_filtrados = filtered
 
     def _on_search_change(self, e):
@@ -1198,9 +1314,13 @@ class Dashboard:
         self._active_warehouse = None
         self.search_query = ""
         self.filtro_color = "todos"
+        self.filtro_tax = {"linea": "", "grupo": "", "tipo": "", "familia": ""}
         self.filtro_alerta = False
         self._filtro_kpi = None
         self.current_page = 0
+        for dd in getattr(self, "_tax_dropdowns", {}).values():
+            dd.value = ""
+
         if self.search_field:
             self.search_field.value = ""
             self.search_field.update()
@@ -1261,9 +1381,9 @@ class Dashboard:
             if hasattr(r, "__await__"):
                 await r
 
-    async def _on_download_report(self, e):
+    async def _on_download_report(self, fmt: str = "html"):
         if self._on_download:
-            r = self._on_download()
+            r = self._on_download(fmt)
             if hasattr(r, "__await__"):
                 await r
 
@@ -1295,9 +1415,10 @@ class Dashboard:
             col_ctrl = row.controls[1]
             col_ctrl.controls[0].value = str(val)
             is_active = self._filtro_kpi == cfg.key
-            active_a = cfg.color + ("65" if is_dark else "45")
-            card.bgcolor = active_a if is_active else cfg.idle_bg
-            card.border = ft.Border(top=ft.BorderSide(1.5, cfg.color if is_active else (cfg.color + "30" if is_dark else cfg.color + "18")), left=ft.BorderSide(1.5, cfg.color if is_active else (cfg.color + "30" if is_dark else cfg.color + "18")), right=ft.BorderSide(1.5, cfg.color if is_active else (cfg.color + "30" if is_dark else cfg.color + "18")), bottom=ft.BorderSide(1.5, cfg.color if is_active else (cfg.color + "30" if is_dark else cfg.color + "18")))
+            border_idle = self.p.border
+            border_active = cfg.color + ("CC" if is_dark else "99")
+            card.bgcolor = (cfg.hover_bg or self.p.surface_hover) if is_active else (cfg.idle_bg or self.p.surface)
+            card.border = ft.Border(top=ft.BorderSide(1.5, border_active if is_active else border_idle), left=ft.BorderSide(1.5, border_active if is_active else border_idle), right=ft.BorderSide(1.5, border_active if is_active else border_idle), bottom=ft.BorderSide(1.5, border_active if is_active else border_idle))
         self.page.update()
 
 

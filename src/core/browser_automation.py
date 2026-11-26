@@ -1,11 +1,41 @@
 from __future__ import annotations
 
+import datetime
+import asyncio
 import logging
 import os
+import shutil
 import tempfile
 from pathlib import Path
 
 from playwright.async_api import async_playwright
+
+from src.core.constants import (
+    S2_ALMACEN_BTN,
+    S2_ALMACEN_LIST_ITEMS,
+    S2_BTN_ARBOL,
+    S2_BTN_BUSCAR,
+    S2_CHK_SELECTOR,
+    S2_EXPORT_BTN,
+    S2_EXPORT_ICON,
+    S2_LINEA_CHOSEN,
+    S2_LINEA_CHOSEN_ALL_LI,
+    S2_LINEA_CHOSEN_EM,
+    S2_LINEA_CHOSEN_INPUT,
+    S2_LINEA_CHOSEN_RESULTS,
+    S2_LINEA_SELECT_IDS,
+    S2_LOGOUT_LINK,
+    S2_LOGOUT_TRIGGER,
+    S2_LOGIN_PASS_SELECTOR,
+    S2_LOGIN_USER_SELECTOR,
+    S2_MODAL_CLEAN_SELECTORS,
+    S2_MODAL_OK_BTN,
+    S2_RADIO_EXPORTAR,
+    S2_TBODY_ROWS,
+    S2_TREE_SELECTOR,
+    S2_EMPRESA_FALLBACK_ROW,
+    S2_EMPRESA_SELECTOR,
+)
 
 
 _dotenv_loaded = False
@@ -33,6 +63,63 @@ def _get_user() -> str:
 
 def _get_pass() -> str:
     return os.environ.get("G360_S2_PASS", "")
+
+
+# Carpeta persistente de diagnostico de automatizacion S2 (fuera de temp).
+_DIAGNOSTICO_BASE = (
+    Path(os.environ.get("APPDATA", Path.home()))
+    / "g360-stock-consolidator"
+    / "logs"
+)
+
+
+def _diagnostico_dir() -> Path:
+    """Retorna la carpeta persistente para diagnostico de una ejecucion S2.
+
+    Usa timestamp para no sobrelasar ejecuciones previas y poder comparar
+    capturas de fallos distintintos.
+    """
+    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    return _DIAGNOSTICO_BASE / f"s2_{stamp}"
+
+
+def _persist_diagnostico(download_dir: str | Path) -> Path | None:
+    """Copia los archivos de diagnostico (log, screenshots, HTML) de la
+    carpeta temporal de ejecucion a una carpeta persistente bajo APPDATA.
+
+    Se invoca solo cuando la automatizacion falla, para que el usuario o el
+    soporte dispongan de evidencias aunque la carpeta temp sea borrada.
+    Retorna la carpeta destino o None si no hubo nada que copiar.
+    """
+    src = Path(download_dir)
+    if not src.exists():
+        return None
+
+    candidatos = ["s2_automation.log"] + sorted(
+        p.name
+        for p in src.iterdir()
+        if p.name.startswith(("s2_dbg_", "s2_html_"))
+    )
+    if not candidatos:
+        return None
+
+    dst = _diagnostico_dir()
+    dst.mkdir(parents=True, exist_ok=True)
+    copiados = []
+    for nombre in candidatos:
+        origen = src / nombre
+        if origen.is_file():
+            try:
+                shutil.copy2(origen, dst / nombre)
+                copiados.append(nombre)
+            except Exception:
+                # No fallar la ejecucion por no poder copiar diagnostico
+                pass
+
+    if copiados:
+        _log.info("Diagnostico S2 persistido en %s (%s)", dst, ", ".join(copiados))
+        return dst
+    return None
 
 _log = logging.getLogger("s2_browser")
 
@@ -67,8 +154,16 @@ async def download_source2(
             progress_callback(msg)
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=headless)
-        context = await browser.new_context(accept_downloads=True)
+        browser = await p.chromium.launch(
+            headless=headless,
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        context = await browser.new_context(
+            accept_downloads=True,
+        )
+        await context.add_init_script(
+            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});"
+        )
         page = await context.new_page()
 
         async def dbg(step: str):
@@ -84,26 +179,103 @@ async def download_source2(
             progress("Iniciando sesión en ERP...")
             await page.goto(_get_url())
             # Usamos fill con wait implícito
-            await page.fill("#Codigo", _get_user())
-            await page.fill("#contrasena", _get_pass())
+            await page.fill(S2_LOGIN_USER_SELECTOR, _get_user())
+            await page.fill(S2_LOGIN_PASS_SELECTOR, _get_pass())
             
             # Presionamos Enter y esperamos activamente por un indicador de éxito (la tabla de empresas)
-            await page.keyboard.press("Enter")
+            # Diagnóstico: capturar estado de webdriver y longitud de credenciales (sin valores)
+            webdriver_val = await page.evaluate("navigator.webdriver")
+            creds_len = len(_get_user()), len(_get_pass())
+            log(f"1a. webdriver={webdriver_val}, creds_len={creds_len}")
+
+            # Captura respuestas del servidor al endpoint Loguear (anti-bot/validación)
+            log_responses = []
+
+            async def _on_response(resp):
+                try:
+                    url = resp.url or ""
+                    if "Loguear" in url or "ControlSistemas" in url:
+                        status = resp.status
+                        body = ""
+                        try:
+                            body = await resp.text()
+                        except Exception:
+                            body = "<no-body>"
+                        log_responses.append((url, status, body[:300]))
+                        log(f"1r. Respuesta servidor: {url} -> {status} {body[:200]}")
+                except Exception:
+                    pass
+
+            page.on("response", _on_response)
+
+            async def _capture_alert():
+                msgs = []
+                for _ in range(10):  # hasta ~5s
+                    try:
+                        txt = await page.locator("#alert").inner_text(timeout=500)
+                        if txt and txt.strip() and txt not in msgs:
+                            msgs.append(txt.strip())
+                            log(f"1b. Alerta detectada: {txt.strip()}")
+                    except Exception:
+                        pass
+                    await page.wait_for_timeout(500)
+                return msgs
+
+            alert_task = asyncio.create_task(_capture_alert())
+
+            # Delay humano antes de submit para que `t` no sea demasiado pequeño
+            await page.wait_for_timeout(1800)
+
+            # Submit robusto: botón #btnIniciar primero, fallback a Enter
+            btn = page.locator("#btnIniciar")
             try:
-                # Esperar hasta 10 segundos a que aparezca el selector de empresas
-                await page.wait_for_selector("#TbEmpresa", timeout=10000)
+                if await btn.is_visible(timeout=2000):
+                    await btn.click()
+                    log("1c. Click en #btnIniciar")
+                else:
+                    await page.keyboard.press("Enter")
+                    log("1c. Enter en #contrasena (fallback)")
             except Exception:
-                await page.wait_for_load_state("load")
-            
+                await page.keyboard.press("Enter")
+                log("1c. Enter en #contrasena (fallback por excepción)")
+
+            # Esperar respuesta del servidor o indicador de éxito/fallo
+            login_ok = False
+            try:
+                await page.wait_for_selector(S2_EMPRESA_SELECTOR, timeout=8000)
+                login_ok = True
+            except Exception:
+                # Esperar a que aparezca alerta con texto
+                try:
+                    await page.wait_for_function(
+                        "document.querySelector('#alert') && document.querySelector('#alert').innerText.trim().length > 0",
+                        timeout=8000,
+                    )
+                except Exception:
+                    pass
+                await page.wait_for_timeout(1000)
+
+            msgs = await alert_task
+            if not msgs:
+                log("1b. No se detectó mensaje de alerta en #alert")
+
+            if log_responses:
+                log(f"1d. Respuestas del servidor capturadas: {len(log_responses)}")
+
             await dbg("01_login")
 
             # Detección de error: si el campo de código sigue visible, el login falló
-            codigo_visible = await page.locator("#Codigo").is_visible()
-            if codigo_visible:
-                log(f"1x. Login fallo — el formulario sigue visible en {page.url}")
+            codigo_visible = await page.locator(S2_LOGIN_USER_SELECTOR).is_visible()
+            if codigo_visible or not login_ok:
+                alert_msg = f" Última alerta: {msgs[-1]}" if msgs else ""
+                resp_msg = ""
+                if log_responses:
+                    _, status, body = log_responses[-1]
+                    resp_msg = f" Última respuesta HTTP: {status} {body[:120]}"
                 raise ValueError(
-                    "Credenciales incorrectas o sin acceso al ERP.\n"
-                    "Verifique usuario y contraseña en el diálogo de credenciales."
+                    "Credenciales incorrectas o sin acceso al ERP."
+                    f"{alert_msg}{resp_msg}"
+                    "\nVerifique usuario y contraseña en el diálogo de credenciales."
                 )
 
             # ── 2. Select company ──────────────────────────────────────
@@ -113,7 +285,13 @@ async def download_source2(
             try:
                 await page.get_by_text("ALMACENES", exact=True).click(timeout=5000)
             except Exception:
-                await page.locator("#TbEmpresa > tbody > tr:nth-child(3) > td").click()
+                # Fallback robusto: fila 2 (nth-of-type) o fila 3 (nth-child)
+                for sel in [S2_EMPRESA_FALLBACK_ROW_2, S2_EMPRESA_FALLBACK_ROW]:
+                    try:
+                        await page.locator(sel).click()
+                        break
+                    except Exception:
+                        continue
             
             await page.wait_for_load_state("networkidle")
             await page.wait_for_timeout(2000)
@@ -122,15 +300,43 @@ async def download_source2(
             # ── 3. Navigate menu ────────────────────────────────────────
             log("3. Navegar menu 317 -> 322 -> 501")
             progress("Navegando menú...")
-            await page.locator('[id="317"] > a > b').click()
-            await page.wait_for_timeout(400)
-            await page.locator('[id="317"] > a > span').click()
-            await page.wait_for_timeout(400)
-            await page.locator('[id="317"] > a > span').click()
-            await page.wait_for_timeout(300)
-            await page.locator('[id="322"] > a > span').click()
-            await page.wait_for_timeout(300)
-            await page.locator('[id="501"] > a > span').click()
+            # Flujo nuevo del ERP (según grabación Chrome Recorder):
+            # 317 > b, luego 322 > a ("Articulo"), luego 501 > span/a ("Stock Modelo Color")
+            menu_new = [
+                ('[id="317"] > a > b', None),
+                ('[id="322"] > a', None),
+                ('[id="501"] > a > span', '[id="501"] > a'),
+            ]
+            menu_ok = False
+            for primary, fallback in menu_new:
+                try:
+                    await page.locator(primary).click(timeout=5000)
+                except Exception:
+                    if fallback:
+                        try:
+                            await page.locator(fallback).click(timeout=5000)
+                        except Exception:
+                            log(f"3x. No se pudo hacer clic en {primary} ni en {fallback}")
+                            menu_ok = False
+                            break
+                    else:
+                        log(f"3x. No se pudo hacer clic en {primary}")
+                        menu_ok = False
+                        break
+                await page.wait_for_timeout(400)
+            else:
+                menu_ok = True
+
+            if not menu_ok:
+                # Fallback al flujo viejo (317 span, 322 span, 501 span)
+                await page.locator('[id="317"] > a > span').click()
+                await page.wait_for_timeout(400)
+                await page.locator('[id="317"] > a > span').click()
+                await page.wait_for_timeout(300)
+                await page.locator('[id="322"] > a > span').click()
+                await page.wait_for_timeout(300)
+                await page.locator('[id="501"] > a > span').click()
+
             await page.wait_for_load_state("load")
             await page.wait_for_timeout(2000)
             log(f"3a. URL actual: {page.url}")
@@ -139,9 +345,9 @@ async def download_source2(
             # ── 4. Warehouse selector ───────────────────────────────────
             log("4. Seleccionar almacen VES")
             progress("Seleccionando almacén VES...")
-            wh_btn_text_before = await page.locator("#divAlmanecesMultiple > button").inner_text()
+            wh_btn_text_before = await page.locator(S2_ALMACEN_BTN).inner_text()
             log(f"4a. Btn texto antes: '{wh_btn_text_before}'")
-            await page.locator("#divAlmanecesMultiple > button").click()
+            await page.locator(S2_ALMACEN_BTN).click()
             await page.wait_for_timeout(800)
 
             log("4b. Seleccionar VES con JavaScript")
@@ -177,9 +383,9 @@ async def download_source2(
             }""")
             log(f"4b. VES JS result: {ves_result}")
             await page.wait_for_timeout(500)
-            await page.locator("#divAlmanecesMultiple > button").click()
+            await page.locator(S2_ALMACEN_BTN).click()
             await page.wait_for_timeout(400)
-            wh_btn_text_after = await page.locator("#divAlmanecesMultiple > button").inner_text()
+            wh_btn_text_after = await page.locator(S2_ALMACEN_BTN).inner_text()
             log(f"4c. Btn texto despues: '{wh_btn_text_after}'")
             await dbg("04_almacen")
 
@@ -238,15 +444,15 @@ async def download_source2(
 
             if not line_js.get('found', False):
                 log("5a. Fallback: click UI Chosen.js")
-                await page.locator("#cboLinea_chosen > a").click()
+                await page.locator(f"{S2_LINEA_CHOSEN} > a").click()
                 await page.wait_for_timeout(1000)
-                inp = page.locator("#cboLinea_chosen > div > div > input")
+                inp = page.locator(S2_LINEA_CHOSEN_INPUT)
                 await inp.click()
                 search_val = line_search.lower()
                 await inp.type(search_val, delay=60)
                 await page.wait_for_timeout(1500)
                 clicked = False
-                for sel in ["#cboLinea_chosen .active-result", "#cboLinea_chosen li", "#cboLinea_chosen em"]:
+                for sel in [S2_LINEA_CHOSEN_RESULTS, S2_LINEA_CHOSEN_ALL_LI, S2_LINEA_CHOSEN_EM]:
                     el = page.locator(sel).first
                     count = await el.count()
                     if count > 0 and await el.is_visible():
@@ -260,7 +466,7 @@ async def download_source2(
                     log("5a. No se encontro resultado para clickear")
                 await page.wait_for_timeout(400)
 
-            line_text = await page.locator("#cboLinea_chosen > a > span").inner_text()
+            line_text = await page.locator(f"{S2_LINEA_CHOSEN} > a > span").inner_text()
             log(f"5b. Linea texto despues: '{line_text}'")
             await dbg("05_linea")
             log("5d. Checkbox chk (Consolidar)")
@@ -302,7 +508,7 @@ async def download_source2(
             log("6. Arbol modal")
             progress("Configurando filtros...")
             try:
-                await page.locator("#btnArbol").click(timeout=3000)
+                await page.locator(S2_BTN_ARBOL).click(timeout=3000)
                 await page.wait_for_load_state("load")
                 await page.wait_for_timeout(2000)
                 await dbg("06_arbol_abierto")
@@ -331,7 +537,7 @@ async def download_source2(
 
                 # click OK button if present
                 try:
-                    await page.locator("#mdlListaGrupo button.btn.btn-sm.btn-primary").click(timeout=3000)
+                    await page.locator(S2_MODAL_OK_BTN).click(timeout=3000)
                     await page.wait_for_timeout(400)
                     log("6b. Tree OK button clicked")
                 except Exception:
@@ -353,8 +559,7 @@ async def download_source2(
             # ── 7. Export option radio ──────────────────────────────────
             log("7. Click radio opcion exportar")
             progress("Configurando exportación...")
-            # recording: #idTabsTablas > div.widget-box > div.widget-body > div > div > div:nth-child(4) > div > label:nth-child(3) > span
-            radio_selector = "#idTabsTablas > div.widget-box > div.widget-body > div > div > div:nth-child(4) > div > label:nth-child(3) > span"
+            radio_selector = S2_RADIO_EXPORTAR
             radio_span = page.locator(radio_selector)
             radio_visible = await radio_span.is_visible()
             log(f"7a. Radio span visible: {radio_visible}")
@@ -366,7 +571,7 @@ async def download_source2(
             # ── 8. Search ───────────────────────────────────────────────
             log("8. Click Buscar")
             progress("Buscando datos...")
-            await page.locator("#btnBuscar").click()
+            await page.locator(S2_BTN_BUSCAR).click()
             await page.wait_for_timeout(3000)
 
             # wait dynamically for results table to have rows (max 60s)
@@ -399,14 +604,14 @@ async def download_source2(
             # ── 9. Export XLS ───────────────────────────────────────────
             log("9. Click exportar")
             progress("Descargando archivo...")
-            export_btn = page.locator("#hrefExportar")
+            export_btn = page.locator(S2_EXPORT_BTN)
             export_btn_visible = await export_btn.is_visible()
             export_btn_text = await export_btn.inner_text()
             log(f"9b. Export btn visible: {export_btn_visible}")
             log(f"9c. Export btn text: '{export_btn_text}'")
 
             async with page.expect_download() as download_info:
-                await page.locator("#hrefExportar > i").click()
+                await page.locator(S2_EXPORT_ICON).click()
 
             download = await download_info.value
             download_path = os.path.join(download_dir, download.suggested_filename)
@@ -426,9 +631,9 @@ async def download_source2(
             # ── 10. Logout ──────────────────────────────────────────────
             log("10. Logout")
             progress("Cerrando sesión...")
-            await page.locator("div.navbar-buttons span").first.click()
+            await page.locator(S2_LOGOUT_TRIGGER).first.click()
             await page.wait_for_timeout(300)
-            await page.locator("#navbar li > ul a").click()
+            await page.locator(S2_LOGOUT_LINK).click()
             await page.wait_for_load_state("networkidle")
             await dbg("10_logout")
 
@@ -437,8 +642,14 @@ async def download_source2(
 
         except Exception:
             await dbg("error")
+            # Persistir evidencias de diagnostico (log, screenshots, HTML) en
+            # carpeta duradera bajo APPDATA antes de cerrar el navegador, para
+            # que el fallo sea investigable incluso si la carpeta temp se borra.
+            persist_dir = _persist_diagnostico(download_dir)
+            if persist_dir:
+                _log.error("Diagnostico S2 persistido en: %s", persist_dir)
             await browser.close()
-            _log.exception("Error en automation")
+            _log.exception("Error en automation (diagnostico en %s)", persist_dir)
             raise
 
     return download_path
