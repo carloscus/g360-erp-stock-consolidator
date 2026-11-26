@@ -15,7 +15,7 @@ import flet as ft
 
 # Core imports
 from src.config.theme import LIGHT, DARK, Modo
-from src.core.parsers import parse_source2, agregar_almacenes
+from src.core.parsers import parse_source2, parse_source2_con_taxonomia, agregar_almacenes
 from src.core.consolidator import consolidar
 from src.core.downloader import download_source1
 from src.core.browser_automation import download_source2 as browser_download_source2
@@ -28,7 +28,7 @@ from src.core.constants import (
     TEMP_DIR_PREFIX,
 )
 from src.core.errors import friendly_error
-from src.core.report import generar_reporte_xlsx
+from src.core.report import generar_reporte_xlsx, generar_reporte_html
 
 # UI imports
 from src.ui.dashboard import Dashboard
@@ -99,6 +99,7 @@ class StockConsolidatorApp:
         self.modo = Modo.LIGHT
         self.source1_raw: dict[str, dict[str, dict]] = {}
         self.source2_data: dict[str, list[tuple[str, str, int]]] = {}
+        self.source2_tax: dict[str, dict[str, str]] = {}
         self.productos: list[ProductoConsolidado] = []
         self.dashboard: Dashboard | None = None
         self._creds: dict[str, str] = self._load_cached_credentials()
@@ -194,6 +195,7 @@ class StockConsolidatorApp:
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                getattr(self, "source2_tax", None),
             )
             if self.dashboard:
                 self.dashboard.set_source1_raw(self.source1_raw)
@@ -254,7 +256,7 @@ class StockConsolidatorApp:
                 return
 
             self.dashboard.set_loading(True, "Procesando colores...")
-            self.source2_data = parse_source2(path)
+            self.source2_data, self.source2_tax = parse_source2_con_taxonomia(path)
             if not self.source2_data:
                 self.dashboard.set_loading(False)
                 self._show_toast("El archivo descargado no contiene datos de colores. Revise logs.")
@@ -262,6 +264,7 @@ class StockConsolidatorApp:
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                self.source2_tax,
             )
             if self.dashboard:
                 self.dashboard.set_productos(self.productos)
@@ -305,10 +308,11 @@ class StockConsolidatorApp:
 
         self.dashboard.set_loading(True, "Procesando archivo de colores...")
         try:
-            self.source2_data = parse_source2(path)
+            self.source2_data, self.source2_tax = parse_source2_con_taxonomia(path)
             self.productos = consolidar(
                 agregar_almacenes(self.source1_raw, ["VES"]),
                 self.source2_data,
+                self.source2_tax,
             )
 
             if self.dashboard:
@@ -450,18 +454,22 @@ class StockConsolidatorApp:
         self.page._active_dialog = dlg
         self.page.show_dialog(dlg)
 
-    async def _on_download_report(self):
+    async def _on_download_report(self, fmt: str = "html"):
         if not self.productos:
             self._show_toast("No hay datos. Cargue Source 1 y Source 2 primero.")
             return
         desktop = os.path.join(os.path.expanduser("~"), "Desktop")
-        filename = f"reporte_stock_colores_{datetime.now():%d%m%Y}.xlsx"
+        ext = "html" if fmt == "html" else "xlsx"
+        filename = f"reporte_stock_colores_{datetime.now():%d%m%Y}.{ext}"
         path = os.path.join(desktop, filename)
         try:
             os.environ["G360_S2_USER"] = self._creds.get("user", "")
-            generar_reporte_xlsx(self.productos, path, self.source1_raw)
+            if fmt == "html":
+                generar_reporte_html(self.productos, path, self.source1_raw)
+            else:
+                generar_reporte_xlsx(self.productos, path, self.source1_raw)
             subprocess.Popen(["explorer", f"/select,{os.path.normpath(path)}"])
-            self._show_toast(f"Reporte guardado en Escritorio")
+            self._show_toast(f"Reporte {ext.upper()} guardado en Escritorio")
         except Exception as ex:
             import traceback
             traceback.print_exc()

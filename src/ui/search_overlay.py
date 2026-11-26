@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import flet as ft
 from src.config.theme import Paleta
+from src.core.color_utils import color_hexes
+from src.core.constants import COLOR_SIN_COLOR
 from src.core.models import ProductoConsolidado
 
 
@@ -98,6 +100,29 @@ class SearchOverlay:
             return 0
         return max(0, (info.get("stock", 0) or 0) - (info.get("predespacho", 0) or 0))
 
+    def _color_dots(self, p: ProductoConsolidado) -> ft.Control:
+        colores = [c.nombre for c in p.colores if c.nombre != COLOR_SIN_COLOR]
+        if not colores:
+            return ft.Text("Sin color", size=10, color=self.p.text_secondary, italic=True)
+        dots = []
+        for nombre in colores[:6]:
+            hexes = color_hexes(nombre, 3)
+            dots.append(ft.Container(
+                width=10, height=10, border_radius=5,
+                bgcolor=hexes[0],
+                border=ft.Border(top=ft.BorderSide(1, self.p.border), left=ft.BorderSide(1, self.p.border), right=ft.BorderSide(1, self.p.border), bottom=ft.BorderSide(1, self.p.border)),
+                tooltip=nombre,
+            ))
+        if len(colores) > 6:
+            dots.append(ft.Text(f"+{len(colores)-6}", size=9, color=self.p.text_secondary))
+        return ft.Row(dots, spacing=3, tight=True, vertical_alignment=ft.CrossAxisAlignment.CENTER)
+
+    def _safe_color_dots(self, p: ProductoConsolidado) -> ft.Control:
+        try:
+            return self._color_dots(p)
+        except Exception as ex:
+            return ft.Text(f"dot-err:{type(ex).__name__}", size=9, color=self.p.danger)
+
     def _render(self):
         if not self._results_col:
             return
@@ -130,11 +155,12 @@ class SearchOverlay:
                                 size=12, color=self.p.text, weight=ft.FontWeight.W_500),
                         ft.Row([
                             ft.Icon(ft.Icons.WAREHOUSE, size=10, color=self.p.text_secondary),
-                            ft.Text(f"{wh_count} almacenes", size=10, color=self.p.text_secondary),
+                            ft.Text(f"{wh_count} alm.", size=10, color=self.p.text_secondary),
                             ft.Container(width=8),
                             ft.Icon(ft.Icons.INVENTORY_2_OUTLINED, size=10, color=disp_color),
                             ft.Text(f"{disp} disp.", size=10, color=disp_color, weight=ft.FontWeight.W_600),
-                        ], spacing=0),
+                        ], spacing=0, vertical_alignment=ft.CrossAxisAlignment.CENTER),
+                        ft.Container(content=self._safe_color_dots(p), padding=ft.Padding(top=1, bottom=0, left=0, right=0)),
                     ], spacing=2, expand=True),
                     ft.Container(
                         content=ft.Text(str(disp), size=14, weight=ft.FontWeight.BOLD, color=disp_color),

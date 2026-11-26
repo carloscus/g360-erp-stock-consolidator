@@ -36,7 +36,7 @@ class SinStockModal:
             title=ft.Container(
                 content=ft.Row([
                     ft.Container(
-                        content=ft.Icon(ft.Icons.DO_DISTURB_OUTLINED, size=20, color="#ffffff"),
+                        content=ft.Icon(ft.Icons.DO_DISTURB_OUTLINED, size=20, color=self.p.on_danger),
                         bgcolor=self.p.danger,
                         border_radius=10,
                         padding=10,
@@ -65,10 +65,8 @@ class SinStockModal:
 
         self._overlay = ft.Container(
             content=self._dlg,
-            bgcolor="rgba(0,0,0,0.4)",
+            bgcolor=self.p.overlay,
             expand=True,
-            on_click=self._close,
-            on_hover=lambda e: None,
         )
 
         self.page._active_dialog = self._dlg
@@ -124,7 +122,7 @@ class SinStockModal:
                     ft.Text(str(p.stock_referencial), size=12, color=self.p.text_secondary, width=55, text_align=ft.TextAlign.RIGHT),
                     ft.Text(str(p.predespacho_total), size=12, color=self.p.warning if p.predespacho_total > 0 else self.p.text_secondary, width=55, text_align=ft.TextAlign.RIGHT),
                     ft.Container(
-                        content=ft.Text("0", size=12, weight=ft.FontWeight.BOLD, color="#ffffff"),
+                        content=ft.Text("0", size=12, weight=ft.FontWeight.BOLD, color=self.p.on_danger),
                         bgcolor=self.p.danger,
                         border_radius=6,
                         padding=ft.Padding(left=8, right=8, top=2, bottom=2),

@@ -6,6 +6,7 @@ from pathlib import Path
 import requests
 import tempfile
 
+import os
 from src.core.parsers import parse_source1_all
 from src.core.constants import SOURCE1_DEFAULT_URL
 
@@ -43,7 +44,11 @@ def _is_transient(ex: requests.exceptions.RequestException) -> bool:
     return False
 
 
-def download_source1(url: str = SOURCE1_DEFAULT_URL) -> dict[str, dict[str, dict]]:
+
+def _get_source1_url() -> str:
+    return os.environ.get("G360_S1_URL", "").strip() or SOURCE1_DEFAULT_URL
+
+def download_source1(url: str | None = None) -> dict[str, dict[str, dict]]:
     """Descarga y parsea el reporte de stock (Source 1) del ERP.
 
     Mantiene la misma firma y contrato de retorno que la versión original:
@@ -58,11 +63,12 @@ def download_source1(url: str = SOURCE1_DEFAULT_URL) -> dict[str, dict[str, dict
     }
 
     last_exc: Exception | None = None
+    target_url = (url or "").strip() or _get_source1_url()
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             with requests.Session() as session:
                 session.headers.update(headers)
-                resp = session.get(url, timeout=REQUEST_TIMEOUT)
+                resp = session.get(target_url, timeout=REQUEST_TIMEOUT)
                 resp.raise_for_status()
                 break
         except requests.exceptions.RequestException as ex:

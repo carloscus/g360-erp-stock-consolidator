@@ -83,10 +83,8 @@ class TrasladosModal:
 
         self._overlay = ft.Container(
             content=self._dlg,
-            bgcolor="rgba(0,0,0,0.4)",
+            bgcolor=self.p.overlay,
             expand=True,
-            on_click=self._close,
-            on_hover=lambda e: None,
         )
 
         self.page._active_dialog = self._dlg

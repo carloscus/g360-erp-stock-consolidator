@@ -11,6 +11,7 @@ from openpyxl import Workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 
+from src.core.color_utils import color_hexes
 from src.core.constants import (
     COLOR_SIN_COLOR,
     REPORT_FILENAME_FORMAT,
@@ -259,14 +260,14 @@ def _alertas_payload(p: ProductoConsolidado, ves: dict, total_colores: int) -> l
     seen: set[str] = set()
     out: list[dict] = []
     for a in p.alertas or []:
-        t = str(a.tipo)
+        t = a.tipo.value
         if t in seen:
             continue
         seen.add(t)
         out.append({
             "tipo": t,
             "mensaje": a.mensaje,
-            "severidad": str(a.severidad),
+            "severidad": a.severidad.value,
         })
 
     def _add(tipo: str, mensaje: str, severidad: str) -> None:
@@ -280,12 +281,6 @@ def _alertas_payload(p: ProductoConsolidado, ves: dict, total_colores: int) -> l
     if pred > stock:
         _add("PREDESPACHO_EXCEDE_STOCK",
              f"Predespacho ({pred}) excede stock ({stock})", "alta")
-    if total_colores > stock:
-        _add("COLORES_EXCEDEN_STOCK",
-             f"Total colores ({total_colores}) excede stock ({stock})", "alta")
-    elif 0 < total_colores < stock:
-        _add("COLORES_MENOR_A_STOCK",
-             f"Total colores ({total_colores}) menor a stock ({stock})", "info")
     return out
 
 
@@ -324,7 +319,7 @@ def _build_products(productos: list[ProductoConsolidado], source1_raw: dict | No
         payload.append({
             "sku": p.sku,
             "descripcion": p.descripcion,
-            "linea": p.taxonomia.etiqueta("linea") if p.taxonomia else "",
+            "linea": (p.taxonomia.get_nivel("linea").id[-2:] if p.taxonomia and p.taxonomia.get_nivel("linea") else ""),
             "grupo": p.taxonomia.etiqueta("grupo") if p.taxonomia else "",
             "tipo": p.taxonomia.etiqueta("tipo") if p.taxonomia else "",
             "familia": p.taxonomia.etiqueta("familia") if p.taxonomia else "",
@@ -338,83 +333,9 @@ def _build_products(productos: list[ProductoConsolidado], source1_raw: dict | No
     return payload
 
 
-def _norm_color_token(s: str) -> str:
-    import unicodedata
-    s = unicodedata.normalize('NFKD', s)
-    s = ''.join(ch for ch in s if not unicodedata.combining(ch))
-    s = s.lower().strip()
-    for ch in ['/', '_', '-', '.', ',']:
-        s = s.replace(ch, ' ')
-    return ' '.join(s.split())
-
-
-def _color_hexes(nombre: str) -> list[str]:
-    pantone = {
-        "211": "#F57EB6", "211c": "#F57EB6",
-        "219": "#DA1884", "219c": "#DA1884",
-        "298": "#41B6E6", "298c": "#41B6E6",
-        "375": "#97D700", "375c": "#97D700",
-    }
-    base = {
-        "rojo": "#ef4444", "roj": "#ef4444", "roja": "#ef4444",
-        "verde": "#22c55e", "ver": "#22c55e", "vrd": "#22c55e",
-        "azul": "#3b82f6", "azu": "#3b82f6", "az": "#3b82f6",
-        "amarillo": "#eab308", "ama": "#eab308", "amr": "#eab308", "amarilla": "#eab308",
-        "naranja": "#f97316", "nar": "#f97316", "nja": "#f97316",
-        "violeta": "#8b5cf6", "vio": "#8b5cf6",
-        "rosa": "#ec4899", "ros": "#ec4899", "rosado": "#ec4899", "rosada": "#ec4899",
-        "negro": "#1e293b", "neg": "#1e293b", "ngr": "#1e293b", "negra": "#1e293b",
-        "blanco": "#94a3b8", "bla": "#94a3b8", "blc": "#94a3b8", "blanca": "#94a3b8",
-        "marron": "#92400e", "mar": "#92400e", "cafe": "#92400e",
-        "gris": "#94a3b8", "grs": "#94a3b8",
-        "celeste": "#38bdf8", "cel": "#38bdf8",
-        "lila": "#a78bfa", "lil": "#a78bfa",
-        "turquesa": "#14b8a6", "tur": "#14b8a6", "tq": "#14b8a6",
-        "fucsia": "#d946ef", "fuc": "#d946ef", "fuxia": "#d946ef",
-        "magenta": "#ec4899", "mag": "#ec4899",
-        "dorado": "#f59e0b", "dor": "#f59e0b", "oro": "#f59e0b",
-        "plateado": "#94a3b8", "plata": "#94a3b8", "plt": "#94a3b8",
-        "morado": "#8b5cf6", "mor": "#8b5cf6",
-        "coral": "#fb7185",
-        "salmon": "#fb923c",
-        "beige": "#d6c7a1", "bei": "#d6c7a1",
-        "crema": "#e7d9b9", "cre": "#e7d9b9",
-        "vino": "#881337", "vin": "#881337", "guinda": "#881337",
-        "mostaza": "#ca8a04", "mos": "#ca8a04",
-        "oliva": "#65a30d", "oli": "#65a30d",
-        "aqua": "#22d3ee", "agua": "#22d3ee",
-        "cian": "#06b6d4", "cyan": "#06b6d4",
-        "perla": "#cbd5e1",
-        "humo": "#64748b",
-        "transparente": "#cbd5e1", "transp": "#cbd5e1",
-        "multicolor": "#8b5cf6", "multi": "#8b5cf6",
-        "plomo": "#64748b", "acero": "#94a3b8", "marfil": "#e7d9b9",
-        "champagne": "#d6c7a1", "champan": "#d6c7a1",
-        "marino": "#1d4ed8", "azulino": "#3b82f6",
-        "rojizo": "#ef4444", "verdoso": "#22c55e", "grisaceo": "#94a3b8",
-        "ocre": "#b45309", "ladrillo": "#b91c1c", "lavanda": "#a78bfa",
-        "menta": "#34d399", "melon": "#fb923c", "sandia": "#f43f5e",
-    }
-    norm = _norm_color_token(nombre)
-    parts = [p2 for p2 in norm.split() if p2]
-    hexes = []
-    for part in parts:
-        if part in base:
-            hx = base[part]
-            if hx not in hexes:
-                hexes.append(hx)
-        if len(hexes) >= 3:
-            break
-    if not hexes and norm in base:
-        hexes = [base[norm]]
-    if not hexes:
-        for tok in parts:
-            t = tok.replace('c', '') if tok.endswith('c') and tok[:-1].isdigit() else tok
-            if t in pantone:
-                hexes = [pantone[t]]; break
-            if tok in pantone:
-                hexes = [pantone[tok]]; break
-    return hexes or ["#0F766E"]
+def _color_hexes(nombre: str, max_dots: int = 3) -> list[str]:
+    """Wrapper sobre la resolución compartida de color_hexes (src.core.color_utils)."""
+    return color_hexes(nombre, max_dots)
 
 
 def generar_reporte_html(
@@ -460,6 +381,12 @@ def generar_reporte_html(
 *{box-sizing:border-box}body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text);font-size:15px;padding:12px;padding-bottom:calc(12px + env(safe-area-inset-bottom));padding-top:calc(12px + env(safe-area-inset-top));padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
 .wrap{max-width:1200px;margin:0 auto}
 .header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:14px}
+.search-bar{display:flex;justify-content:center;margin:10px 0 12px}
+.search-bar input{max-width:420px;width:100%}
+@media (max-width: 719px){
+  .search-bar{position:sticky;top:0;z-index:58;background:var(--surface);padding:8px 0 8px;border-bottom:1px solid var(--border);margin:0}
+  .search-bar input{max-width:none}
+}
 .header-left{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .btn-xlsx{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600;font-size:13px;min-height:40px}
 h1{margin:0;font-size:20px}.sub{color:var(--muted);font-size:13px;margin-top:4px}
@@ -480,7 +407,7 @@ button.ghost{background:transparent;color:var(--muted);border:1px solid var(--bo
 }
 .kpi{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px}
 .kpi .v{font-size:20px;font-weight:700}.kpi .l{font-size:12px;color:var(--muted)}
-.filters{display:grid;grid-template-columns:2fr repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.filters{display:grid;grid-template-columns:2fr repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-radius:8px;background:#fff;color:var(--text);font-size:14px;min-height:44px}
 .cards{display:grid;grid-template-columns:1fr;gap:10px;margin-bottom:14px}
 .card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px;overflow-wrap:anywhere}
@@ -498,6 +425,11 @@ input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-r
 .surtido .colors{max-height:0;opacity:0;overflow:hidden;transition:max-height .25s ease,opacity .2s ease;display:flex;flex-direction:column;gap:4px}
 .surtido .colors.open{max-height:600px;opacity:1}
 .surtido .color{display:flex;align-items:center;gap:8px;font-size:13px}
+.dots{display:flex;gap:4px}
+.dot{width:14px;height:14px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px rgba(15,23,42,.35);flex:0 0 auto}
+.card .desc{font-size:12px;color:var(--muted);margin:2px 0 4px;overflow-wrap:anywhere}
+.badge.sec{font-size:10.5px;padding:2px 7px;background:var(--surface2);color:var(--muted);border:1px solid var(--border)}
+.detalle-nota{font-size:11px;color:var(--muted);margin-top:6px;border-top:1px solid var(--border);padding-top:6px}
 .alt{margin-top:8px;font-size:11.5px;color:var(--muted);background:var(--surface2);border-radius:8px;padding:6px 10px;overflow-wrap:anywhere}
 .alerts{margin-top:8px;display:flex;flex-wrap:wrap;gap:6px}
 .badge{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600}
@@ -514,13 +446,34 @@ input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-r
 @media (max-width: 719px){
   .btn-scroll-top{bottom:calc(24px + env(safe-area-inset-bottom));right:env(safe-area-inset-right)}
 }
+@media (max-width: 719px){
+  .filters-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:50;opacity:0;pointer-events:none;transition:opacity .2s}
+  .filters-backdrop.show{opacity:1;pointer-events:auto}
+  .filters{position:fixed;bottom:0;left:0;right:0;background:var(--surface);border-top:1px solid var(--border);padding:10px 12px 24px;z-index:55;transform:translateY(100%);transition:transform .25s ease;box-shadow:0 -4px 20px rgba(0,0,0,.12);max-height:60vh;overflow:auto;display:grid;grid-template-columns:1fr;gap:8px}
+  .filters.show{transform:translateY(0)}
+  .btn-filtros{position:fixed;bottom:24px;right:24px;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:10px 16px;font-weight:600;z-index:60;box-shadow:0 4px 12px rgba(0,0,0,.25)}
+  .filters-actions{display:flex;gap:8px;margin-top:8px}
+  input,select{min-height:44px;font-size:16px}
+}
 @media (min-width: 720px){
   .btn-filtros{display:none}
   .filters-backdrop{display:none}
-  .filters{position:static;box-shadow:none;border-top:none;padding:0;background:transparent}
+  .filters{position:static;box-shadow:none;border-top:none;padding:0;background:transparent;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  .filters-actions{display:flex;gap:8px}
 }
 @media (min-width: 720px){.cards{grid-template-columns:repeat(2,1fr)}}
 @media (min-width: 1100px){.cards{grid-template-columns:repeat(3,1fr)}}
+@media (max-width: 719px){
+  .cards{grid-template-columns:1fr}
+  .card{padding:8px;margin-bottom:6px}
+  .card .sku{font-size:14px}
+  .card .desc{font-size:13px}
+  .card .big{font-size:24px}
+  .card .tag{font-size:10px}
+  .dot{width:12px;height:12px;border:1px solid #fff}
+  .badge{padding:2px 6px;font-size:10px}
+  .badge.sec{padding:2px 6px;font-size:10px}
+}
 </style>
 </head>
 <body>
@@ -537,14 +490,15 @@ input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-r
   </div>
   <div class="legend">Predespacho = comprometido/en proceso (no usable). Las alternativas son informativas, no suman al techo VES.</div>
   <div class="kpis" id="kpis"></div>
+  <div class="search-bar">
+    <input id="q" placeholder="Buscar SKU" oninput="page=0;render()">
+  </div>
   <div class="filters-wrap">
     <div class="filters" id="filtersPanel">
-      <input id="q" placeholder="Buscar SKU / descripción / modelo / color" oninput="page=0;render()">
-      <select id="fTipo" onchange="page=0;render()"><option value="">Todos</option><option value="con_color">Con color</option><option value="sin_color">Sin color</option></select>
+      <select id="fTipo" onchange="page=0;render()"><option value="">Todos</option><option value="con_color" selected>Con color</option><option value="sin_color">Sin color</option></select>
       <select id="fGrupo" onchange="onTaxChange('grupo')"></select>
       <select id="fTipoTax" onchange="onTaxChange('tipo')"></select>
       <select id="fFamilia" onchange="onTaxChange('familia')"></select>
-      <select id="fAlertas" onchange="page=0;render()"><option value="">Todas</option><option value="con">Con alertas</option><option value="sin">Sin alertas</option></select>
       <div class="filters-actions">
         <button class="secondary" onclick="limpiarFiltros();closeFilters()">Limpiar</button>
         <button onclick="closeFilters()">Ver resultados</button>
@@ -570,6 +524,7 @@ input,select{width:100%;padding:9px 10px;border:1px solid var(--border);border-r
 const XLSX_B64 = "__XLSX__";
 let sortK='__tax', sortAsc=true, expanded=new Set(), page=0, pageSize=50, activeKpi=null;
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]))}
+function normToken(s){return String(s??'').toLowerCase().trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[\\/_\\-\\.,]/g,' ').replace(/\\s+/g,' ').trim();}
 function uniqByHierarchy(key){
   const g=document.getElementById('fGrupo').value, tt=document.getElementById('fTipoTax').value;
   return [...new Set(DATA.products.filter(r=>{
@@ -594,12 +549,7 @@ document.getElementById('subtitle').textContent = `Generado: ${DATA.generated}${
 function colorState(nc){return nc===0?'0':(nc===1?'1':'2+');}
 function getFiltered(){
   const q=document.getElementById('q').value.toLowerCase().trim();
-  const t=document.getElementById('fTipo').value, g=document.getElementById('fGrupo').value, tt=document.getElementById('fTipoTax').value, f=document.getElementById('fFamilia').value, a=document.getElementById('fAlertas').value;
-  const disp=document.getElementById('fDisp').value;
-  const colores=document.getElementById('fColores').value;
-  const sinDetalle=document.getElementById('fSinDetalle').value;
-  const inc=document.getElementById('fInconsistencia').value;
-  const otros=document.getElementById('fOtrosAlmacenes').value;
+  const t=document.getElementById('fTipo').value, g=document.getElementById('fGrupo').value, tt=document.getElementById('fTipoTax').value, f=document.getElementById('fFamilia').value;
   let rows=DATA.products.filter(r=>{
     if(activeKpi==='con_disp' && Number((r.ves||{}).disponible||0)<=0) return false;
     if(activeKpi==='sin_disp' && Number((r.ves||{}).disponible||0)>0) return false;
@@ -607,21 +557,6 @@ function getFiltered(){
     if(t==='con_color' && !r.surtido.has_color) return false;
     if(t==='sin_color' && r.surtido.has_color) return false;
     if(g && r.grupo!==g) return false; if(tt && r.tipo!==tt) return false; if(f && r.familia!==f) return false;
-    if(a==='con' && !r.alertas.length) return false; if(a==='sin' && r.alertas.length) return false;
-    const dispVal=Number((r.ves||{}).disponible||0);
-    if(disp==='con' && dispVal<=0) return false;
-    if(disp==='sin' && dispVal>0) return false;
-    const nc=Number((r.surtido||{}).n_colores||0);
-    if(colores==='0' && nc!==0) return false;
-    if(colores==='1' && nc!==1) return false;
-    if(colores==='2plus' && nc<2) return false;
-    const hasColors = !!(r.colors&&r.colors.length);
-    if(sinDetalle==='sin' && hasColors) return false;
-    if(inc==='con' && !r.alertas.length) return false;
-    if(inc==='sin' && r.alertas.length) return false;
-    const hasAlts=!!(r.alternativas&&r.alternativas.length);
-    if(otros==='con' && !hasAlts) return false;
-    if(otros==='sin' && hasAlts) return false;
     if(q){if(!r.sku.toLowerCase().includes(q)) return false;}
     return true;
   });
@@ -648,22 +583,43 @@ function getFiltered(){
 }
 function sevClass(sev){if(sev==='alta')return 'alta';if(sev==='info')return 'info';return 'media'}
 function badgeText(r,al){if(al.tipo==='COLORES_MENOR_A_STOCK')return '≈ referencial / por validar';if(al.tipo==='COLORES_EXCEDEN_STOCK'){const tc=Number((r.surtido||{}).total_colores||0); const st=Number((r.ves||{}).stock||0); const n=tc-st; return `Colores exceden stock (+${n})`;}return al.mensaje;}
-function applyKpi(k){
-  if(activeKpi===k){activeKpi=null;}else{
-    activeKpi=k;
-    document.getElementById('q').value='';
-    document.getElementById('fTipo').value='';
-    document.getElementById('fGrupo').value='';
-    document.getElementById('fTipoTax').value='';
-    document.getElementById('fFamilia').value='';
-    document.getElementById('fAlertas').value='';
-    document.getElementById('fDisp').value='';
-    document.getElementById('fColores').value='';
-    document.getElementById('fSinDetalle').value='';
-    document.getElementById('fInconsistencia').value='';
-    document.getElementById('fOtrosAlmacenes').value='';
-    refreshTaxFilters();
+function modeloRedundante(m, d){
+  const mm = normToken(m||'');
+  if(!mm || mm==='s/m') return true;
+  if(d && (d.includes(mm) || mm.includes(d))) return true;
+  return d.split(' ').filter(t=>t.length>2).some(t => mm.includes(t));
+}
+function lblColor(m, c, d){
+  const lbl = modeloRedundante(m, d) ? esc(c.color) : `${esc(m)} ${esc(c.color)}`;
+  return `<div class="color"><div class="dots">${c.dots.map(h=>`<span class="dot" style="background:${h}" title="${esc(c.color)}"></span>`).join('')}</div><div style="flex:1">${lbl}</div> <strong>${esc(c.cantidad||0)}</strong></div>`;
+}
+function renderColorRows(colors, descripcion){
+  const d = normToken(descripcion||'');
+  const byModel = new Map();
+  for(const c of colors){
+    const m = c.modelo||'';
+    if(!byModel.has(m)) byModel.set(m, []);
+    byModel.get(m).push(c);
   }
+  const modelos = [...byModel.keys()];
+  const unicoModelo = modelos.length === 1;
+  let html='';
+  if(unicoModelo){
+    const m = modelos[0];
+    if(!modeloRedundante(m, d)){
+      html += `<div style="font-weight:700;color:var(--muted);font-size:12px;margin:4px 0 2px">${esc(m)}</div>`;
+    }
+    for(const c of byModel.get(m)) html += lblColor(m, c, d);
+  } else {
+    for(const m of modelos){
+      for(const c of byModel.get(m)) html += lblColor(m, c, d);
+    }
+  }
+  return html;
+}
+function applyKpi(k){
+  // Activa/desactiva el KPI sin tocar los demás filtros (acumulativo).
+  if(activeKpi===k){activeKpi=null;}else{activeKpi=k;}
   page=0; render();
 }
 function render(){
@@ -680,23 +636,24 @@ function render(){
     const altMin=alts.length?`${alts[0].almacen} ${alts[0].predespacho}/${alts[0].disponible}`:'–';
     const altFull=alts.map(a=>`<div class="alt">${esc(a.almacen)}: pred ${esc(a.predespacho)} / disp ${esc(a.disponible)}</div>`).join('');
     const alertCount=(r.alertas||[]).length;
-    let alertHtml='';
-    const alertTitles=[];
-    for(const al of r.alertas||[]){alertHtml+=`<span class="badge ${sevClass(al.severidad)}" title="${esc(al.mensaje)}">${esc(badgeText(r,al))}</span>`; alertTitles.push(esc(al.mensaje));}
+    const alertTitles=(r.alertas||[]).map(al=>esc(al.mensaje));
     const dispVal=Number(ves.disponible||0);
+    const stockVal=Number(ves.stock||0);
+    const predVal=Number(ves.predespacho||0);
     const hasColors = !!(r.colors&&r.colors.length);
     let colorsHtml='';
     if(hasColors){
-      colorsHtml=`<div class="surtido"><div class="title"><span>Colores: ${cs}</span> <button class="ver ghost" aria-expanded="${isExp}" aria-controls="col-${esc(r.sku)}" onclick="toggle('${esc(r.sku)}')">${isExp?'Ocultar':'Ver'} colores <span class="chev">${isExp?'▼':'▶'}</span></button></div><div class="colors" id="col-${esc(r.sku)}"${isExp?' class="open"':''}>`+r.colors.map(c=>`<div class="color"><div style="flex:1">${esc(c.modelo||'S/M')} ${esc(c.color)}</div> <strong>${esc(c.cantidad||0)}</strong></div>`).join('')+`</div></div>`;
+      const sumaColores=r.colors.reduce((acc,c)=>acc+Number(c.cantidad||0),0);
+      colorsHtml=`<div class="surtido"><div class="title"><span>Colores: ${tc}</span> <button class="ver ghost" aria-expanded="${isExp}" aria-controls="col-${esc(r.sku)}" onclick="toggle('${esc(r.sku)}')">${isExp?'Ocultar':'Ver'} colores <span class="chev">${isExp?'▼':'▶'}</span></button></div><div class="colors${isExp?' open':''}" id="col-${esc(r.sku)}">`+renderColorRows(r.colors, r.descripcion)+`<div class="color-suma" style="font-size:11px;color:var(--muted);margin-top:4px;border-top:1px solid var(--border);padding-top:4px;">Suma de colores (referencial): ${sumaColores}</div></div><div class="detalle-nota">Detalle referencial; puede tener retraso.</div></div>`;
     }
-    const taxHtml=`<div class="tax">${esc(r.linea||'')} / ${esc(r.grupo||'')} / ${esc(r.tipo||'')} / ${esc(r.familia||'')}</div>`;
     let badges='';
     badges+=`<span class="badge ${dispVal>0?'disp':'nodisp'}" title="Disponible VES">${dispVal>0?'Disponible':'Sin disponible'}</span>`;
+    badges+=`<span class="badge sec" title="Stock VES">${stockVal}</span><span class="badge sec" title="Predespacho VES">${predVal}</span>`;
     badges+=`<span class="badge cols" title="Cantidad de colores">${cs===0?'0 colores':(cs===1?'1 color':'2+ colores')}</span>`;
     if(!hasColors) badges+=`<span class="badge detail" title="Sin detalle de colores">Sin detalle</span>`;
-    if(alertCount>0) badges+=`<span class="badge inc" title="Inconsistencias">${alertCount} inconsistencia${alertCount!==1?'s':''}</span>`;
-    if(alts.length>0) badges+=`<span class="badge altwh" title="Existencias en otros almacenes">+${alts.length} otros almacenes</span>`;
-    cards.insertAdjacentHTML('beforeend',`<li class="card"><div class="sku">${esc(r.sku)}</div>${taxHtml}<div class="main-row"><div><div class="big">${dispVal}</div><div class="tag">Disponible VES · techo de decisión</div></div><div class="sec" style="flex-wrap:wrap">${badges}</div></div>${colorsHtml}${altFull}<div class="alerts">${alertHtml}</div></li>`);
+    if(alertCount>0) badges+=`<span class="badge inc" title="${alertTitles.join('; ')}">${alertCount} alerta${alertCount!==1?'s':''}</span>`;
+    if(alts.length>0) badges+=`<span class="badge altwh" title="Existencias en otros almacenes">${altMin}</span>`;
+    cards.insertAdjacentHTML('beforeend',`<li class="card"><div class="sku">${esc(r.sku)}</div><div class="desc">${esc(r.descripcion)}</div><div class="main-row"><div><div class="big">${dispVal}</div><div class="tag">Disponible VES · techo de decisión</div></div><div class="sec" style="flex-wrap:wrap">${badges}</div></div>${colorsHtml}${altFull}</li>`);
   }
   const skus=new Set(all.map(r=>r.sku));
   const conDisp=new Set(all.filter(r=>Number((r.ves||{}).disponible)>0).map(r=>r.sku)).size;
@@ -720,7 +677,7 @@ function toggleAllFiltered(open){ const rows=getFiltered();rows.forEach(r=>{if(!
 function exportXlsx(){ const a=document.createElement('a'); a.href='data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,'+XLSX_B64; a.download='__FILENAME__'; document.body.appendChild(a); a.click(); a.remove(); }
 function toggleFilters(){ const p=document.getElementById('filtersPanel'); const b=document.getElementById('filtersBackdrop'); const isOpen=!p.classList.contains('show'); if(isOpen){p.classList.add('show');b.classList.add('show');}else{p.classList.remove('show');b.classList.remove('show');} }
 function closeFilters(){ document.getElementById('filtersPanel').classList.remove('show'); document.getElementById('filtersBackdrop').classList.remove('show'); }
-function limpiarFiltros(){ document.getElementById('q').value=''; document.getElementById('fTipo').value=''; document.getElementById('fGrupo').value=''; document.getElementById('fTipoTax').value=''; document.getElementById('fFamilia').value=''; document.getElementById('fAlertas').value=''; document.getElementById('fDisp').value=''; document.getElementById('fColores').value=''; document.getElementById('fSinDetalle').value=''; document.getElementById('fInconsistencia').value=''; document.getElementById('fOtrosAlmacenes').value=''; activeKpi=null; page=0; render(); closeFilters(); }
+function limpiarFiltros(){ document.getElementById('q').value=''; document.getElementById('fTipo').value='con_color'; document.getElementById('fGrupo').value=''; document.getElementById('fTipoTax').value=''; document.getElementById('fFamilia').value=''; activeKpi=null; page=0; render(); closeFilters(); }
 function scrollToTop(){ window.scrollTo({top:0,behavior:'smooth'}); }
 window.addEventListener('scroll',function(){ const btn=document.getElementById('btnScrollTop'); if(window.scrollY>600){btn.classList.add('show')}else{btn.classList.remove('show')} });
 render();

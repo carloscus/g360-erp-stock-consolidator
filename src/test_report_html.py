@@ -15,7 +15,7 @@ from src.core.models import (
 from src.core.report import (
     generar_reporte_html, generar_reporte_xlsx,
     _warehouses_index, _metrics_ves, _alternativas, _surtido,
-    _alertas_payload, _build_products,
+    _alertas_payload, _build_products, _color_hexes,
 )
 from src.core.constants import WAREHOUSE_PRINCIPAL, WAREHOUSE_ALTERNATIVAS
 
@@ -148,21 +148,26 @@ class TestReportHtmlHelpers(unittest.TestCase):
         self.assertFalse(any("129" in str(c).lower() for c in campos_busqueda))
 
     def test_alertas_inconsistencias(self):
+        # Las alertas derivadas de colores (exceden/menor a stock) ya no se
+        # agregan al payload; solo se conserva PREDESPACHO_EXCEDE_STOCK.
         p1 = _producto("J1", "Art J1", stock=100, pred=10)
         p1.colores = [_color("Rojo", 30)]
         payload = _build_products([p1], None)[0]
         tipos = [a["tipo"] for a in payload["alertas"]]
-        self.assertIn("COLORES_MENOR_A_STOCK", tipos)
-        al = next(a for a in payload["alertas"] if a["tipo"] == "COLORES_MENOR_A_STOCK")
-        self.assertEqual(al["severidad"], "info")
+        self.assertNotIn("COLORES_MENOR_A_STOCK", tipos)
+        self.assertNotIn("COLORES_EXCEDEN_STOCK", tipos)
 
         p2 = _producto("J2", "Art J2", stock=10, pred=0)
         p2.colores = [_color("Rojo", 25)]
         payload2 = _build_products([p2], None)[0]
         tipos2 = [a["tipo"] for a in payload2["alertas"]]
-        self.assertIn("COLORES_EXCEDEN_STOCK", tipos2)
-        al2 = next(a for a in payload2["alertas"] if a["tipo"] == "COLORES_EXCEDEN_STOCK")
-        self.assertEqual(al2["severidad"], "alta")
+        self.assertNotIn("COLORES_EXCEDEN_STOCK", tipos2)
+
+        # PREDESPACHO_EXCEDE_STOCK se conserva cuando aplica.
+        p3 = _producto("J3", "Art J3", stock=5, pred=9)
+        payload3 = _build_products([p3], None)[0]
+        altos = [a for a in payload3["alertas"] if a["tipo"] == "PREDESPACHO_EXCEDE_STOCK"]
+        self.assertEqual(len(altos), 1)
 
     def test_pred_gt_stock_derivada_una_vez(self):
         p = _producto("K", "Art K", stock=5, pred=9)
@@ -259,11 +264,14 @@ class TestReportHtmlHelpers(unittest.TestCase):
         self.assertIn("const rows=getFiltered()", cuerpo)
         self.assertNotIn("const rows=pagedRows()", cuerpo)
 
-    def test_badge_exceso_calcula_delta(self):
+    def test_sin_alertas_de_colores_en_payload(self):
+        # COLORES_EXCEDEN_STOCK y COLORES_MENOR_A_STOCK ya no se generan como
+        # alertas de presentación en el payload.
         p = _producto("Q", "Art Q", stock=10, pred=0, colores=[_color("Rojo", 25)])
         payload = _build_products([p], None)[0]
         tipos = [a["tipo"] for a in payload["alertas"]]
-        self.assertIn("COLORES_EXCEDEN_STOCK", tipos)
+        self.assertNotIn("COLORES_EXCEDEN_STOCK", tipos)
+        self.assertNotIn("COLORES_MENOR_A_STOCK", tipos)
 
     def test_escape_caracteres_reales_u2028_u2029(self):
         p = _producto("R", "Art \u2028Roto\u2029")
@@ -297,6 +305,45 @@ class TestReportHtmlHelpers(unittest.TestCase):
         # inventan cantidades por pedido).
         data = _extract_data(html)
         self.assertEqual(data["products"][0]["colors"], [{"modelo": "M1", "color": "Rojo", "cantidad": 5, "dots": ["#ef4444"]}])
+
+    def test_color_hexes_pantone_exacto(self):
+        # Pantone exacto en la tabla → su hex exacto, 1 solo dot.
+        hexes = _color_hexes("PANTONE 1795C")
+        self.assertEqual(hexes, ["#d9272e"])
+
+    def test_color_hexes_pantone_desconocido_con_base(self):
+        # Pantone desconocido + palabra base → gana el color base, 1 dot.
+        hexes = _color_hexes("ROJO 9999C")
+        self.assertEqual(hexes, ["#ef4444"])
+
+    def test_color_hexes_solo_pantone_desconocido(self):
+        # Solo Pantone desconocido → neutro, no inventa un tono áureo.
+        hexes = _color_hexes("PANTONE 806C")
+        self.assertEqual(hexes, ["#ff0090"])
+
+    def test_color_hexes_pantone_gana_sobre_base(self):
+        # "ROJO 1795C" resuelve por Pantone exacto (#d9272e), no por base rojo.
+        hexes = _color_hexes("ROJO 1795C")
+        self.assertEqual(hexes, ["#d9272e"])
+        self.assertNotEqual(hexes, ["#ef4444"])
+
+    def test_color_hexes_combinacion_guion(self):
+        # "-" separa segmentos; cada uno resuelve 1 dot, max 3.
+        hexes = _color_hexes("BLA-AZL-FUC")
+        self.assertEqual(hexes, ["#f8fafc", "#3b82f6", "#d946ef"])
+
+    def test_color_hexes_max_dots_tres(self):
+        # Nunca más de 3 dots aunque haya más segmentos.
+        hexes = _color_hexes("BLA-AZL-FUC-ROJO-VERDE")
+        self.assertEqual(len(hexes), 3)
+
+    def test_color_hexes_vacio(self):
+        # Sin nombre → neutro.
+        self.assertEqual(_color_hexes(""), ["#94a3b8"])
+
+    def test_color_hexes_surtido(self):
+        # "surtido" → neutro.
+        self.assertEqual(_color_hexes("surtido"), ["#94a3b8"])
 
 
 if __name__ == "__main__":
