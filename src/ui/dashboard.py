@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import flet as ft
+
+# Límite de botones de paginación visibles; se usan elipsis cuando hay más páginas.
+_MAX_PAG_BTN = 9
 from src.config.theme import LIGHT, DARK, Paleta, Modo, kpi_config
 from src.core.color_utils import color_hexes
 from src.core.helpers import producto_tiene_traslado
@@ -57,6 +60,9 @@ class Dashboard:
         self.sort_col = -1  # -1 = taxonomía por defecto
         self.sort_asc = True
         self.source1_raw: dict[str, dict[str, dict]] = {}
+        self._sort_cache: dict[tuple[int, bool], list[ProductoConsolidado]] = {}
+        self._last_filter_signature: tuple | None = None
+        self._last_list_controls: list[ft.Control] | None = None
         self._active_warehouse: str | None = None
         self._warehouse_sidebar: ft.Container | None = None
         self._loading_text = ft.Text("Procesando...", size=13, color="#ffffff")
@@ -775,7 +781,23 @@ class Dashboard:
     def _on_sort(self, e, idx: int):
         self.sort_asc = not self.sort_asc if self.sort_col == idx else True
         self.sort_col = idx
-        self._refresh_list()
+        # Usar orden precomputado en cache (clave por columna/dirección) para no
+        # reordenar toda la lista en cada click de cabecera.
+        key = (self.sort_col, self.sort_asc)
+        if key not in self._sort_cache:
+            self._sort_cache[key] = sorted(
+                self.productos_filtrados,
+                key=self._sort_key,
+                reverse=not self.sort_asc,
+            )
+        sorted_products = self._sort_cache[key]
+
+        start = self.current_page * self.page_size
+        end = start + self.page_size
+        page_items = sorted_products[start:end]
+
+        self._paint_list(page_items)
+        self.page.update()
 
     def _sort_key(self, p: ProductoConsolidado):
         k = self.sort_col
@@ -1151,20 +1173,58 @@ class Dashboard:
     def _refresh_list(self):
         self._apply_filters()
 
-        sorted_products = sorted(
-            self.productos_filtrados,
-            key=self._sort_key,
-            reverse=not self.sort_asc,
+        # Invalidar cache de orden cuando cambien los datos filtrados (filtro,
+        # búsqueda, página, almacén activo, etc.).
+        sig = (
+            self.search_query,
+            self.filtro_alerta,
+            self.filtro_color,
+            tuple(sorted(self.filtro_tax.items())),
+            self._filtro_kpi,
+            self._active_warehouse,
+            id(self.productos),
         )
+        if sig != self._last_filter_signature:
+            self._last_filter_signature = sig
+            self._sort_cache.clear()
+
+        if self.sort_col == -1:
+            sorted_products = list(self.productos_filtrados)
+        else:
+            key = (self.sort_col, self.sort_asc)
+            if key not in self._sort_cache:
+                self._sort_cache[key] = sorted(
+                    self.productos_filtrados,
+                    key=self._sort_key,
+                    reverse=not self.sort_asc,
+                )
+            sorted_products = self._sort_cache[key]
 
         start = self.current_page * self.page_size
         end = start + self.page_size
         page_items = sorted_products[start:end]
 
-        self.list_container.controls = [
+        self._paint_list(page_items)
+        self.page.update()
+
+    def _paint_list(self, page_items: list[ProductoConsolidado]):
+        """Pinta la página actual de productos sin reconstruir controles si no cambió."""
+        start = self.current_page * self.page_size
+        end = start + self.page_size
+
+        new_controls = [
             self._build_product_card(p, start + i + 1)
             for i, p in enumerate(page_items)
         ]
+
+        # Evitar reconstruir la lista si el contenido no cambió.
+        if self._last_list_controls is not None and len(new_controls) == len(self._last_list_controls):
+            same = all(a is b for a, b in zip(new_controls, self._last_list_controls))
+            if same:
+                return
+
+        self.list_container.controls = new_controls
+        self._last_list_controls = new_controls
 
         total = len(self.productos_filtrados)
         self.status_text.value = (
@@ -1172,9 +1232,31 @@ class Dashboard:
             if total > 0 else "Sin resultados"
         )
 
+        self._build_pagination_buttons(total)
+        self._rebuild_kpis()
+
+    def _build_pagination_buttons(self, total: int):
+        """Construye botones de paginación con elipsis (máx. _MAX_PAG_BTN visibles)."""
         total_pages = max(1, (total + self.page_size - 1) // self.page_size)
         pag_btns = []
-        for i in range(total_pages):
+
+        if total_pages <= _MAX_PAG_BTN:
+            pages = list(range(total_pages))
+        else:
+            pages = self._pagination_pages(total_pages)
+
+        for i in pages:
+            if i is None:
+                pag_btns.append(
+                    ft.Container(
+                        content=ft.Text("…", size=12, weight=ft.FontWeight.BOLD,
+                                       color=self.p.text_secondary),
+                        width=26, height=26,
+                        border_radius=5,
+                        alignment=ft.Alignment.CENTER,
+                    ),
+                )
+                continue
             pag_btns.append(
                 ft.Container(
                     content=ft.Text(str(i + 1), size=12, weight=ft.FontWeight.BOLD,
@@ -1189,8 +1271,36 @@ class Dashboard:
             )
         self.pag_row.controls = pag_btns
 
-        self._rebuild_kpis()
-        self.page.update()
+    def _pagination_pages(self, total_pages: int) -> list[int | None]:
+        """Devuelve índices de página con elipsis, respetando _MAX_PAG_BTN."""
+        pages: list[int | None] = []
+        seen: set[int] = set()
+        cur = self.current_page
+        # Siempre mostrar primera, última y alrededor de la actual.
+        for i in (0, cur - 1, cur, cur + 1, total_pages - 1):
+            if 0 <= i < total_pages and i not in seen:
+                seen.add(i)
+                pages.append(i)
+        pages.sort()
+        # Insertar elipsis entre bloques no contiguos.
+        result: list[int | None] = []
+        prev = None
+        for p in pages:
+            if prev is not None and p is not None and p - prev > 1:
+                result.append(None)
+            result.append(p)
+            prev = p if p is not None else prev
+        # Limitar a _MAX_PAG_BTN recortando extremos si es necesario.
+        while len(result) > _MAX_PAG_BTN:
+            removable = [
+                idx for idx, v in enumerate(result)
+                if v is not None and v not in (0, total_pages - 1)
+            ]
+            if not removable:
+                break
+            far = max(removable, key=lambda idx: abs(idx - len(result) // 2))
+            result.pop(far)
+        return result
 
     def _go_to_page(self, page: int):
         self.current_page = page
@@ -1419,6 +1529,7 @@ class Dashboard:
             border_active = cfg.color + ("CC" if is_dark else "99")
             card.bgcolor = (cfg.hover_bg or self.p.surface_hover) if is_active else (cfg.idle_bg or self.p.surface)
             card.border = ft.Border(top=ft.BorderSide(1.5, border_active if is_active else border_idle), left=ft.BorderSide(1.5, border_active if is_active else border_idle), right=ft.BorderSide(1.5, border_active if is_active else border_idle), bottom=ft.BorderSide(1.5, border_active if is_active else border_idle))
-        self.page.update()
+        # Nota: no page.update() aquí; _refresh_list (su llamador principal) ya
+        # hace una sola actualización al final.
 
 

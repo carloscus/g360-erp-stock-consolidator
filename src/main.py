@@ -200,7 +200,6 @@ class StockConsolidatorApp:
             if self.dashboard:
                 self.dashboard.set_source1_raw(self.source1_raw)
                 self.dashboard.set_productos(self.productos)
-            self.page.update()
             self._show_toast("Source 1 descargado correctamente.")
         except Exception as ex:
             import traceback
@@ -268,7 +267,6 @@ class StockConsolidatorApp:
             )
             if self.dashboard:
                 self.dashboard.set_productos(self.productos)
-            self.page.update()
             self._show_toast(f"Source 2 descargado: {Path(path).name} ({len(self.source2_data)} SKUs)")
         except Exception as ex:
             import traceback

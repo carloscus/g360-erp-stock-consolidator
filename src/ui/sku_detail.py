@@ -12,25 +12,9 @@ class SkuDetailModal:
         self.producto = producto
         self.p = paleta
         self.dialog: ft.AlertDialog | None = None
-        self._overlay: ft.Container | None = None
 
     def show(self):
-        content = ft.Container(
-            content=ft.Column(
-                [
-                    self._header_info(),
-                    self._stock_row(),
-                    ft.Divider(height=1, color=self.p.border),
-                    ft.Text("Desglose por Color", size=15, weight=ft.FontWeight.W_600, color=self.p.text),
-                    *self._color_tree(),
-                ],
-                spacing=12,
-                scroll=ft.ScrollMode.AUTO,
-            ),
-            width=560,
-            height=460,
-            padding=ft.Padding(left=20, right=20, top=20, bottom=20),
-        )
+        content = self._build_content()
 
         self.dialog = ft.AlertDialog(
             modal=False,
@@ -54,7 +38,25 @@ class SkuDetailModal:
     def _close(self, e=None):
         if self.dialog:
             self.page.pop_dialog()
-        self.page.update()
+
+    def _build_content(self) -> ft.Container:
+        # Construido bajo demanda (solo al abrir el diálogo) para que la apertura sea ágil.
+        return ft.Container(
+            content=ft.Column(
+                [
+                    self._header_info(),
+                    self._stock_row(),
+                    ft.Divider(height=1, color=self.p.border),
+                    ft.Text("Desglose por Color", size=15, weight=ft.FontWeight.W_600, color=self.p.text),
+                    *self._color_tree(),
+                ],
+                spacing=12,
+                scroll=ft.ScrollMode.AUTO,
+            ),
+            width=560,
+            height=460,
+            padding=ft.Padding(left=20, right=20, top=20, bottom=20),
+        )
 
     def _header_info(self):
         return ft.Row(

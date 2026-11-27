@@ -14,14 +14,17 @@ class SinStockModal:
         self.sort_asc = [True]
         self._content_col: ft.Column | None = None
         self._dlg: ft.AlertDialog | None = None
-        self._overlay: ft.Container | None = None
         self._rows: list[ft.Container] = []
+        self._sorted_cache: dict[tuple[int, bool], list[ft.Container]] = {}
 
     def show(self):
         if not self.sin_stock:
             return
 
-        self._rows = [self._row(p) for p in self._sorted()]
+        key = (self.sort_col[0], self.sort_asc[0])
+        if key not in self._sorted_cache:
+            self._sorted_cache[key] = [self._row(p) for p in self._sorted()]
+        self._rows = self._sorted_cache[key]
 
         header = self._build_header()
         self._content_col = ft.Column(
@@ -32,7 +35,7 @@ class SinStockModal:
         )
 
         self._dlg = ft.AlertDialog(
-            modal=False,
+            modal=True,
             title=ft.Container(
                 content=ft.Row([
                     ft.Container(
@@ -63,21 +66,11 @@ class SinStockModal:
             shape=ft.RoundedRectangleBorder(radius=16),
         )
 
-        self._overlay = ft.Container(
-            content=self._dlg,
-            bgcolor=self.p.overlay,
-            expand=True,
-        )
-
         self.page._active_dialog = self._dlg
-        self.page.overlay.append(self._overlay)
         self.page.show_dialog(self._dlg)
 
     def _close(self, e=None):
         self.page.pop_dialog()
-        if self._overlay and self._overlay in self.page.overlay:
-            self.page.overlay.remove(self._overlay)
-        self.page.update()
 
     def _sort_key(self, p):
         c = self.sort_col[0]
@@ -112,7 +105,6 @@ class SinStockModal:
         def on_hover(e):
             row = e.control
             row.bgcolor = self.p.accent + "15" if e.data == "true" else self.p.surface_hover
-            self.page.update()
 
         return ft.Container(
             content=ft.Row(
@@ -165,7 +157,10 @@ class SinStockModal:
         else:
             self.sort_col[0] = col
             self.sort_asc[0] = True
-        self._rows = [self._row(p) for p in self._sorted()]
+        key = (self.sort_col[0], self.sort_asc[0])
+        if key not in self._sorted_cache:
+            self._sorted_cache[key] = [self._row(p) for p in self._sorted()]
+        self._rows = self._sorted_cache[key]
         if self._content_col:
             self._content_col.controls = [self._build_header()] + self._rows
             self.page.update()
