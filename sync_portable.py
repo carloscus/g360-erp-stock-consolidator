@@ -36,7 +36,7 @@ def sync_dir(src: str, dst: str) -> None:
 
 def main():
     base_dir = os.path.dirname(os.path.abspath(__file__))
-    portable_dir = os.path.join(base_dir, "g360-erp-stock-consolidator-portable")
+    portable_dir = os.path.join(base_dir, "portable")
 
     if not os.path.exists(portable_dir):
         print(f"Error: No se encontro la carpeta portable '{portable_dir}'")

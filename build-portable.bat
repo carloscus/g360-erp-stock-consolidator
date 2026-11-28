@@ -17,9 +17,8 @@ REM Build standalone con PyInstaller
 echo [BUILD] Generando ejecutable standalone...
 uv run pyinstaller ^
     --onefile ^
-    --windowed ^
     --name "StockConsolidator-CIPSA" ^
-    --icon assets\images\favicon.ico ^
+    --icon assets\images\cipsa.ico ^
     --add-data "assets;assets" ^
     --add-data "src;src" ^
     --add-data "g360_flet;g360_flet" ^
