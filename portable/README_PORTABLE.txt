@@ -35,7 +35,7 @@ Paso 1: Descomprima esta carpeta en la ubicación deseada.
 
 Paso 2: Ejecute "launch.bat" haciendo doble clic.
   - Si es la primera vez, se instalará automáticamente "uv" (gestor Python portable).
-  - Se creará un entorno virtual con Python 3.10/3.12.
+  - Se creará un entorno virtual con Python 3.12.
   - Se instalarán todas las dependencias necesarias (flet, openpyxl, xlrd, pandas,
     beautifulsoup4, lxml, playwright, requests).
   - Se lanzará la aplicación automáticamente al final del proceso.

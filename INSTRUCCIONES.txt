@@ -10,7 +10,7 @@ INSTRUCCIONES DE USO:
 
 3. La primera vez:
    - Se instalara automaticamente "uv" (gestor Python portable)
-   - Se creara un entorno virtual con Python 3.10
+   - Se creara un entorno virtual con Python 3.12
    - Se instalaran todas las dependencias necesarias
    - Se creara un acceso directo en el escritorio
    - (Requiere conexion a internet solo la primera vez)

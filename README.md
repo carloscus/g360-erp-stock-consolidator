@@ -3,7 +3,7 @@
 > Consolida stock de colores desde el ERP de CIPSA y exporta a XLSX. Portable v1.2.0 — Flet Polished.
 
 [![Version](https://img.shields.io/badge/version-1.2.0-blue)](https://github.com/carloscus/g360-erp-stock-consolidator)
-[![Python](https://img.shields.io/badge/Python-3.11+-blue)](https://python.org)
+[![Python](https://img.shields.io/badge/Python-3.12+-blue)](https://python.org)
 [![Flet](https://img.shields.io/badge/Flet-1.1.3-green)](https://flet.dev)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
@@ -71,7 +71,7 @@ Aplicacion de escritorio portatil que consolida stock de colores desde el ERP de
 | Capa | Tecnologia |
 |---|---|
 | UI | Flet 1.1.3 (Flutter-based Python) |
-| Core | Python 3.11+ |
+| Core | Python 3.12+ |
 | Excel | openpyxl, xlrd |
 | Automation | Playwright 1.62 (Source 2) |
 | HTTP | requests |
@@ -99,7 +99,7 @@ run.bat
 ### Manual
 
 ```bash
-uv venv .venv --python 3.11 --seed
+uv venv .venv --python 3.12 --seed
 uv sync
 uv run playwright install chromium
 uv run python run.py

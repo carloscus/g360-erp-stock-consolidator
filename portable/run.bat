@@ -52,9 +52,9 @@ if errorlevel 1 (
 echo.
 
 REM ============================================
-REM [2/5] Verificar / Instalar Python 3.11
-echo [%DATE% %TIME%] [2/5] Verificando Python 3.11... >> %LOG_FILE%
-echo [2/5] Verificando Python 3.11...
+REM [2/5] Verificar / Instalar Python 3.12
+echo [%DATE% %TIME%] [2/5] Verificando Python 3.12... >> %LOG_FILE%
+echo [2/5] Verificando Python 3.12...
 
 where uv >nul 2>&1
 if errorlevel 1 (
@@ -63,20 +63,20 @@ if errorlevel 1 (
     exit /b 1
 )
 
-uv python list --only-installed 2>nul | find "3.11" >nul
+uv python list --only-installed 2>nul | find "3.12" >nul
 if errorlevel 1 (
-    echo   Python 3.11 no encontrado. Instalando con uv...
-    uv python install 3.11 >> %LOG_FILE% 2>&1
+    echo   Python 3.12 no encontrado. Instalando con uv...
+    uv python install 3.12 >> %LOG_FILE% 2>&1
     if errorlevel 1 (
-        echo [%DATE% %TIME%] [ERROR] No se pudo instalar Python 3.11 >> %LOG_FILE%
-        echo   ERROR: No se pudo instalar Python 3.11.
-        msg * "G360 Consolidator: No se pudo instalar Python 3.11. Revise %LOG_FILE%"
+        echo [%DATE% %TIME%] [ERROR] No se pudo instalar Python 3.12 >> %LOG_FILE%
+        echo   ERROR: No se pudo instalar Python 3.12.
+        msg * "G360 Consolidator: No se pudo instalar Python 3.12. Revise %LOG_FILE%"
         pause
         exit /b 1
     )
-    echo   Python 3.11 instalado.
+    echo   Python 3.12 instalado.
 ) else (
-    echo   Python 3.11 encontrado.
+    echo   Python 3.12 encontrado.
 )
 
 echo.
@@ -87,7 +87,7 @@ echo [%DATE% %TIME%] [3/5] Configurando entorno virtual... >> %LOG_FILE%
 echo [3/5] Configurando entorno virtual...
 if not exist ".venv\Scripts\python.exe" (
     echo   Creando entorno virtual...
-    uv venv .venv --python 3.11 --seed >> %LOG_FILE% 2>&1
+    uv venv .venv --python 3.12 --seed >> %LOG_FILE% 2>&1
     if errorlevel 1 (
         echo [%DATE% %TIME%] [ERROR] No se pudo crear el entorno virtual >> %LOG_FILE%
         echo   ERROR: No se pudo crear el entorno virtual.
@@ -101,7 +101,7 @@ if not exist ".venv\Scripts\python.exe" (
     if errorlevel 1 (
         echo   .venv corrupto, recreando...
         rd /s /q ".venv" 2>> %LOG_FILE%
-        uv venv .venv --python 3.11 --seed >> %LOG_FILE% 2>&1
+        uv venv .venv --python 3.12 --seed >> %LOG_FILE% 2>&1
     )
 )
 
