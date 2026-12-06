@@ -27,6 +27,9 @@ def sync_dir(src: str, dst: str) -> None:
                 continue
             sync_dir(src_item, dst_item)
         else:
+            # El portable no recibe tests de src (src/test_*.py).
+            if os.path.basename(src_item).startswith("test_"):
+                continue
             if (not os.path.exists(dst_item) or
                     os.stat(src_item).st_mtime != os.stat(dst_item).st_mtime or
                     os.stat(src_item).st_size != os.stat(dst_item).st_size):
@@ -44,12 +47,17 @@ def main():
 
     print("Iniciando sincronizacion con la version portable...")
 
+    # Archivos raíz que el portable recibe igual que el origen.
+    # Quedan excluidos a propósito:
+    #   - launch.vbs / create_shortcut.vbs / launch*.bat: el portable conserva
+    #     SUS versiones (apuntan a launch.bat, no a run.bat).
+    #   - README.md, build-portable.bat, skill.json: no pertenecen al portable
+    #     (usa README_PORTABLE.txt trackeado).
     files_to_sync = [
         "run.py",
-        "run.bat", "launch.vbs", "launch_minimized.bat",
-        "create_shortcut.vbs", "build-portable.bat",
-        "README.md", "pyproject.toml", "requirements.txt",
-        ".env.example", "skill.json", "uv.lock",
+        "run.bat",
+        "pyproject.toml", "requirements.txt",
+        ".env.example", "uv.lock",
     ]
     for filename in files_to_sync:
         src_file = os.path.join(base_dir, filename)
