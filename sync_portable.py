@@ -4,6 +4,34 @@ import shutil
 from pathlib import Path
 
 
+# Archivos raíz que el portable recibe igual que el origen. Sirven de inventario
+# para decidir qué nombres es seguro borrar del portable cuando ya no están en
+# el origen. Quedan excluidos a propósito:
+#   - launch.vbs / create_shortcut.vbs / launch*.bat: el portable conserva
+#     SUS versiones (apuntan a launch.bat, no a run.bat).
+#   - README.md, build-portable.bat, skill.json: no pertenecen al portable
+#     (usa README_PORTABLE.txt trackeado).
+FILES_TO_SYNC = [
+    "run.py",
+    "run.bat",
+    "pyproject.toml", "requirements.txt",
+    ".env.example", "uv.lock",
+]
+
+
+def _nombre_gestionado_por_sync(item: str) -> bool:
+    """Un nombre es borrable solo si el origen lo provee o el sync lo administra.
+
+    Así nunca se borran artefactos propios de la app portable
+    (p. ej. portable/run_log.txt, *.log) que no provienen del origen.
+    """
+    if item in FILES_TO_SYNC:
+        return True
+    if item in ("assets", "g360_flet", "src"):
+        return True
+    return False
+
+
 def sync_dir(src: str, dst: str) -> None:
     if not os.path.exists(src):
         return
@@ -13,6 +41,10 @@ def sync_dir(src: str, dst: str) -> None:
         dst_item = os.path.join(dst, item)
         src_item = os.path.join(src, item)
         if not os.path.exists(src_item):
+            # Solo se borra lo que el sync administra. Los archivos untracked
+            # del portable (ej. run_log.txt) se protegen intencionalmente.
+            if not _nombre_gestionado_por_sync(item):
+                continue
             if os.path.isdir(dst_item):
                 shutil.rmtree(dst_item)
                 print(f"Eliminado obsoleto: {dst_item}")
@@ -47,19 +79,7 @@ def main():
 
     print("Iniciando sincronizacion con la version portable...")
 
-    # Archivos raíz que el portable recibe igual que el origen.
-    # Quedan excluidos a propósito:
-    #   - launch.vbs / create_shortcut.vbs / launch*.bat: el portable conserva
-    #     SUS versiones (apuntan a launch.bat, no a run.bat).
-    #   - README.md, build-portable.bat, skill.json: no pertenecen al portable
-    #     (usa README_PORTABLE.txt trackeado).
-    files_to_sync = [
-        "run.py",
-        "run.bat",
-        "pyproject.toml", "requirements.txt",
-        ".env.example", "uv.lock",
-    ]
-    for filename in files_to_sync:
+    for filename in FILES_TO_SYNC:
         src_file = os.path.join(base_dir, filename)
         dst_file = os.path.join(portable_dir, filename)
         if os.path.exists(src_file):
