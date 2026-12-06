@@ -42,7 +42,7 @@ El código lee estas variables: documentá cada una con su default en `.env.exam
 
 ## Convenciones
 
-- Tests con `pytest` en `tests/`.
+- Tests con `unittest` en `src/`.
 - Dependencias con `uv` (`uv.lock` versionado).
 - Comentarios que expliquen el *por qué*, no el *qué*.
 

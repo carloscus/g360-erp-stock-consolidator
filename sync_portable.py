@@ -49,7 +49,7 @@ def main():
         "run.bat", "launch.vbs", "launch_minimized.bat",
         "create_shortcut.vbs", "build-portable.bat",
         "README.md", "pyproject.toml", "requirements.txt",
-        ".env.example", "skill.json",
+        ".env.example", "skill.json", "uv.lock",
     ]
     for filename in files_to_sync:
         src_file = os.path.join(base_dir, filename)
